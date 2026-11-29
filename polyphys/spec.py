@@ -253,9 +253,9 @@ class BinderSpec:
     cis_threshold : int
         Keyword-only, with no default. The largest genomic distance, in
         bonds, of a cis bridge; non-negative. A study choice: the H-NS
-        studies state 3, a bridge with at most two monomers between its
-        sites, where the research probe used 4; the probe guide,
-        "Choosing the cis threshold", gives both values and why.
+        studies state 4, the peak of their loop-size distribution, the
+        value the research probe also used; the probe guide, "Choosing the
+        cis threshold", gives the reason and the sources.
     patches_per_binder : int, default 2
         The number of patches per binder. Only ``2`` is accepted, which
         :func:`~polyphys.analyze.clusters.binding_statistics` counts; the

@@ -278,14 +278,16 @@ class BinderStatistics(_ProbeAnalysis):
 
     The binder model is the bivalent patchy protein of Brackley et al.
     [1]_, with a patch at each pole of a repulsive core, that the H-NS
-    studies follow [2]_; the dangling, cis, and trans modes and the cis
-    threshold of two intervening monomers are those of Joyeux and Vreede
-    [3]_, whose cis bridge joins sites "separated by at most two DNA
-    beads", a genomic distance of at most 3 bonds: `cis_threshold` of 3,
-    which the H-NS studies state. A patch that sits between two
-    consecutive monomers can touch both, which Brackley [4]_ notes as the
-    one way a single patch reaches two beads; the single-patch rule
-    resolves it.
+    studies follow [2]_; the dangling, cis, and trans modes are those of
+    Joyeux and Vreede [3]_. The H-NS studies' sources describe the
+    cis-trans split in words and set no threshold. The studies state a
+    `cis_threshold` of 4: a bridge is cis when the two monomers its H-NS
+    binds are at most 4 bonds apart, the peak of the H-NS studies'
+    loop-size distribution, and trans otherwise; the probe guide,
+    "Choosing the cis threshold", gives the sources. A patch that sits
+    between two consecutive monomers can touch both, which Brackley [4]_
+    notes as the one way a single patch reaches two beads; the
+    single-patch rule resolves it.
 
     The MDAnalysis contract: ``_prepare`` allocates the arrays for the
     frames of the run, ``_single_frame`` writes the current frame's

@@ -438,14 +438,13 @@ clusters guide states: a patch within the cutoff of two adjacent monomers
 is one engaged patch, each bridging binder joins the lowest-index monomer
 of each of its patches, and cis and trans count distinct monomer pairs. The
 dangling, cis, and trans modes are those of Joyeux and Vreede (2013, p.
-1616), whose cis bridge joins DNA beads "separated by at most two DNA
-beads", and of Sadeghi Isfahani (2024, chapter 5), whose trans bridge
-joins sites more than two monomers apart. Both read as: at most two monomers
-between the bridged sites, a genomic distance of at most 3 bonds, is cis;
-more, 4 bonds or longer, is trans. That definition is `cis_threshold=3`,
-which the H-NS study specs state; the research probe used 4. The threshold
-has no default: every `BinderSpec` and `BinderStatistics` states it.
-"Choosing the cis threshold" below gives both values and their rationale.
+1616). The H-NS studies' sources describe the cis-trans split in words and
+set no threshold. A bridge is cis when the two monomers its H-NS binds
+are at most 4 bonds apart, the peak of the H-NS studies' loop-size
+distribution, and trans otherwise: `cis_threshold=4`, which the H-NS study
+specs state. The threshold has no default: every `BinderSpec` and
+`BinderStatistics` states it. "Choosing the cis threshold" below gives the
+sources and the reason.
 
 A study declares the facts the analysis needs in a
 {class}`~polyphys.spec.BinderSpec` inside its `ProbeSpec`:
@@ -460,7 +459,7 @@ PROBE = ProbeSpec(
     observables=('asphericityT', 'gyrT', 'shapeT', 'principalT'),
     unwrap=True,
     binders=BinderSpec(patches='HnsPatch', binders='HnsCore', cutoff=0.685,
-                       inclusive=True, cis_threshold=3,
+                       inclusive=True, cis_threshold=4,
                        store_distances=True),
 )
 ```
@@ -471,7 +470,7 @@ PROBE = ProbeSpec(
 | `binders`            | The label of the binders, a name only, since the cores are not selected; names the five binder series                              |
 | `cutoff`             | The binding threshold $r_\mathrm{thres}$, in monomer diameters; a study constant, never computed from the particle sizes          |
 | `inclusive`          | Whether a pair at exactly the cutoff is a contact: `True` by default, the thesis criterion; the research probe compared strictly   |
-| `cis_threshold`      | The largest genomic distance, in bonds, of a cis bridge; keyword-only, no default; 3 in the H-NS studies                           |
+| `cis_threshold`      | The largest genomic distance, in bonds, of a cis bridge; keyword-only, no default; 4 in the H-NS studies                           |
 | `patches_per_binder` | 2, the only valence `binding_statistics` counts; kept as a field so that binders of another valence can be declared later          |
 | `store_distances`    | Whether the monomer-to-patch distance matrices are kept and saved; `True` in the H-NS studies, which post-process them             |
 
@@ -581,33 +580,38 @@ default.
 
 `cis_threshold` is the largest genomic distance, in bonds, of a bridge
 counted as cis: a bridge between monomers $i$ and $j$ is cis when
-$d(i, j) \le$ `cis_threshold`. Two values have been used.
+$d(i, j) \le$ `cis_threshold`. The H-NS study specs state 4, as the
+maintainer decided on 2026-11-28: a bridge is cis when the two monomers its
+H-NS binds are at most 4 bonds apart, the peak of the H-NS studies'
+loop-size distribution, and trans otherwise. The research code that
+PolyPhys replaces counted its H-NS probes with the same threshold, a
+genomic distance in bonds, not monomers, compared inclusively; the
+loop-size distribution of its bridged pairs peaks at 4 bonds for every
+cutoff. Its threshold sweep compared 2 and 4 only and found no visible
+difference between them.
 
-- **3, the H-NS studies' value.** Joyeux and Vreede (2013, p. 1616) call a
-  dimer cis when its two terminal beads bind DNA beads "separated by at
-  most two DNA beads", and trans when they are strictly more than two
-  apart; the maintainer's thesis (Sadeghi Isfahani, 2024, chapter 5) calls
-  a bridge trans when its sites are more than two monomers apart. Read as
-  at most two monomers between the bridged sites, both give a cis bridge of
-  at most 3 bonds, and a trans one of 4 bonds or more.
-- **4, the research probe's value.** The research code that PolyPhys
-  replaces counted its H-NS probes with a cis threshold of 4, a genomic
-  distance in bonds, not monomers, compared inclusively. It took 4 because
-  the loop-size distribution of the bridged pairs peaks there, at a genomic
-  distance of 4 bonds for every cutoff. Its threshold sweep compared 2 and
-  4 only and found no visible difference between them.
+The sources describe the split in words and set no threshold. Jung,
+Sadeghi, and Ha (2024, p. 5) give it by example: a dimer is trans when it
+binds two distant genomic sites, "e.g. more than two monomers or beads
+apart", and cis otherwise. The thesis (Sadeghi Isfahani, 2024, chapter 5,
+p. 97) calls a bridge trans when its sites are more than two monomers or
+beads apart, and cis when they are nearby. Neither uses the split in a
+result: both state that their model does not realize the bent, U-shaped
+dimer of a cis bridge (Jung, Sadeghi, and Ha, 2024, pp. 7 and 8; the
+thesis, pp. 97 and 101).
+Joyeux and Vreede (2013, p. 1616), whose dangling, cis, and trans modes
+the studies follow, counted a dimer as cis when its terminal beads bound
+DNA beads "separated by at most two DNA beads"; that is a criterion of
+their DNA model, not of the H-NS studies.
 
-The two differ by the bridges of exactly 4 bonds, three monomers between
-the sites, which 4 counts as cis and 3 as trans. The genomic distance is
-taken between the lowest-index monomers of the two patches, so a bridge
-whose lower-index patch touches two adjacent monomers is counted one bond
-longer than its closest contact; at 3, such a bridge with its closest
-contact 3 bonds apart is trans. Since the loop sizes peak at 4 bonds, the
-counts at 3 and at 4 can differ much more than those at 2 and 4;
+The genomic distance is taken between the lowest-index monomers of the two
+patches, so a bridge whose lower-index patch touches two adjacent monomers
+is counted one bond longer than its closest contact; at 4, such a bridge
+with its closest contact 4 bonds apart is trans.
 {func}`~polyphys.analyze.clusters.threshold_sweep` recounts a whole's saved
-distance matrices at both. The threshold has no default, so a study that
-must reproduce the research probe's cis and trans counts states
-`cis_threshold=4` instead; the change is one spec edit.
+distance matrices at any grid of thresholds. The threshold has no default,
+so a study that chooses another value states it; the change is one spec
+edit.
 
 ### Parallel runs and cost
 
@@ -662,8 +666,6 @@ $O(F N_m / 2)$, and the distances $8 F N_m N_p$ bytes.
 - The binding cutoff and its comparison are the spec's. The H-NS studies
   state the published criterion, $0.685$ inclusive, where the research
   probe used $0.661$ strict (see "Choosing the cutoff").
-- The H-NS studies count a bridge as cis up to 3 bonds, where the research
-  probe counted up to 4 (see "The binder analysis").
 - The loop-length histogram is saved per frame as `loopLengthHistTMon`;
   the research probe summed it over the frames as `loopLengthHistMon`,
   which the H-NS analysis tables still read.
