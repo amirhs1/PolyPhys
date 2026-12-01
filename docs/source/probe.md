@@ -443,8 +443,10 @@ beads", and of Sadeghi Isfahani (2024, chapter 5), whose trans bridge
 joins sites more than two monomers apart. Both read as: at most two monomers
 between the bridged sites, a genomic distance of at most 3 bonds, is cis;
 more, 4 bonds or longer, is trans. That definition is `cis_threshold=3`,
-which the H-NS study specs state; the research probe used 4. The threshold
-has no default: every `BinderSpec` and `BinderStatistics` states it.
+the one used in the literature, which this guide follows; it has not been
+tested systematically against 4, the value the research probe used. The
+threshold has no default: every `BinderSpec` and `BinderStatistics` states
+it.
 "Choosing the cis threshold" below gives both values and their rationale.
 
 A study declares the facts the analysis needs in a
@@ -471,15 +473,16 @@ PROBE = ProbeSpec(
 | `binders`            | The label of the binders, a name only, since the cores are not selected; names the five binder series                              |
 | `cutoff`             | The binding threshold $r_\mathrm{thres}$, in monomer diameters; a study constant, never computed from the particle sizes          |
 | `inclusive`          | Whether a pair at exactly the cutoff is a contact: `True` by default, the thesis criterion; the research probe compared strictly   |
-| `cis_threshold`      | The largest genomic distance, in bonds, of a cis bridge; keyword-only, no default; 3 in the H-NS studies                           |
+| `cis_threshold`      | The largest genomic distance, in bonds, of a cis bridge; keyword-only, no default; 3 in this guide                                 |
 | `patches_per_binder` | 2, the only valence `binding_statistics` counts; kept as a field so that binders of another valence can be declared later          |
 | `store_distances`    | Whether the monomer-to-patch distance matrices are kept and saved; `True` in the H-NS studies, which post-process them             |
 
-```python
-from polyphys.probe import BinderStatistics, write_stamps
-from hns_cub import PROBE, HnsCub
+With that `PROBE`, and the parser class it takes from the project spec:
 
-parser = HnsCub(trajectory, 'whole', 'nucleoid', ispath=True)
+```python
+from polyphys.probe import BinderStatistics
+
+parser = PROBE.parser(trajectory, 'whole', 'nucleoid', ispath=True)
 analysis = BinderStatistics.from_spec(universe, PROBE).run()
 analysis.save(save_to, f'{parser.name}-{parser.group}')
 ```
@@ -511,19 +514,18 @@ stem of its time series and to the label, patches or binders, that
 completes the name. The loop-length rows are the maintainer's 2026-11-03
 convention for a per-frame histogram, as the 1-D histogram probes keep
 their int64 counts; the research probe saved their sum over the frames as
-`loopLengthHistMon`, which is `rows.sum(axis=0)`. The H-NS analysis tables
-in polyphys-lab still read that research artifact through
+`loopLengthHistMon`, which is `rows.sum(axis=0)`. An analysis table that
+reads that research artifact does so through
 `tseries('loopLengthHist', 'Mon')`; reading the per-frame rows is an
 analysis-side change not made yet.
 
 The distance matrices are kept because two research post-steps read them
 rather than the trajectory: the threshold sweep described next, and the
 H-NS core clustering script, which recomputes the contacts and writes the
-`bondsHistT` and `clustersHistT` families of `HnsCore` that the `HnsCub`
-analysis table lists. They are float64, as `distance_array` returned them,
-so a later sweep makes the same contact decisions as the research sweep
-did; at $8 N_m N_p$ bytes per frame they are held in memory for the run,
-as the research list was.
+`bondsHistT` and `clustersHistT` families of `HnsCore`. They are float64,
+as `distance_array` returned them, so a later sweep makes the same contact
+decisions as the research sweep did; at $8 N_m N_p$ bytes per frame they
+are held in memory for the run, as the research list was.
 
 ### Choosing the cutoff
 
@@ -583,7 +585,8 @@ default.
 counted as cis: a bridge between monomers $i$ and $j$ is cis when
 $d(i, j) \le$ `cis_threshold`. Two values have been used.
 
-- **3, the H-NS studies' value.** Joyeux and Vreede (2013, p. 1616) call a
+- **3, the definition used in the literature, which this guide follows.**
+  Joyeux and Vreede (2013, p. 1616) call a
   dimer cis when its two terminal beads bind DNA beads "separated by at
   most two DNA beads", and trans when they are strictly more than two
   apart; the maintainer's thesis (Sadeghi Isfahani, 2024, chapter 5) calls
@@ -607,7 +610,8 @@ counts at 3 and at 4 can differ much more than those at 2 and 4;
 {func}`~polyphys.analyze.clusters.threshold_sweep` recounts a whole's saved
 distance matrices at both. The threshold has no default, so a study that
 must reproduce the research probe's cis and trans counts states
-`cis_threshold=4` instead; the change is one spec edit.
+`cis_threshold=4` instead; the change is one spec edit. Which of 3 and 4
+is the better threshold has not been tested systematically.
 
 ### Parallel runs and cost
 
@@ -662,11 +666,11 @@ $O(F N_m / 2)$, and the distances $8 F N_m N_p$ bytes.
 - The binding cutoff and its comparison are the spec's. The H-NS studies
   state the published criterion, $0.685$ inclusive, where the research
   probe used $0.661$ strict (see "Choosing the cutoff").
-- The H-NS studies count a bridge as cis up to 3 bonds, where the research
-  probe counted up to 4 (see "The binder analysis").
+- This guide counts a bridge as cis up to 3 bonds, the definition used in
+  the literature, where the research probe counted up to 4 (see "The binder
+  analysis").
 - The loop-length histogram is saved per frame as `loopLengthHistTMon`;
-  the research probe summed it over the frames as `loopLengthHistMon`,
-  which the H-NS analysis tables still read.
+  the research probe summed it over the frames as `loopLengthHistMon`.
 - The distance matrices are an option of the spec, on in the H-NS
   studies, rather than always written.
 

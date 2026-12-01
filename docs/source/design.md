@@ -133,7 +133,7 @@ and the crowder (4). Every pair energy is shifted to zero at its cutoff.
 | Monomer–pole | $\epsilon$ = 1 in equilibration and 29 in production, $\sigma = 0.535$, $r_c = 0.685 = 1.28\,\sigma$: the one attractive pair |
 | Pole–pole | $\epsilon = 1$, $\sigma = 0.178$, $r_c = 0.2$ |
 | Pole–core, pole–crowder | no coefficients written, so LAMMPS mixes them by its default geometric rule ([LAMMPS](https://docs.lammps.org/pair_modify.html)): $\epsilon = 1$, $\sigma = \sqrt{0.178\,a_j}$, $r_c = \sqrt{0.2\,r_{c,jj}}$, purely repulsive. A comment in the input says these pairs do not interact. |
-| Core–crowder | $\epsilon = 1$, $\sigma = (1 + a_c)/2$, $r_c = 2^{1/6}\sigma$, whatever the name's `epshc`: the generator writes `epshc` into the name and into an input variable the input never reads |
+| Core–crowder | $\epsilon$ is the name's `epshc`, 0 or 1; $\sigma = (1 + a_c)/2$, $r_c = 2^{1/6}\sigma$. At 0 the H-NS are permeable to the crowders and feel no depletion force; comparing 0 with 1 measures the synergy between H-NS and crowders (Jung, Sadeghi, and Ha, 2024, Fig. 4) |
 | Other pairs | the shared choices |
 
 | Value | Setting |
@@ -157,3 +157,8 @@ the energy shift; the default mixing rule is geometric),
 [`fix langevin`](https://docs.lammps.org/fix_langevin.html),
 [`fix wall/region`](https://docs.lammps.org/fix_wall_region.html), and
 [`fix spring`](https://docs.lammps.org/fix_spring.html).
+
+Y. Jung, A. Sadeghi, and B.-Y. Ha, "Modeling the compaction of bacterial
+chromosomes by biomolecular crowding and the cross-linking protein H-NS",
+Sci. Rep. 14, 139 (2024). <https://doi.org/10.1038/s41598-023-50355-2>, for
+the two strengths of the core–crowder pair of `HnsCub`.
