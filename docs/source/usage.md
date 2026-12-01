@@ -20,7 +20,7 @@ then runs one complete synthetic sweep, from the files of its segments to its
 | Count contacts, clusters, and binding modes | [Clusters](clusters.md) |
 | Compute autocorrelations, decay fits, and persistence lengths | [Correlations](correlations.md) |
 | Turn histograms into density profiles, and check the density sum rule | [Density](density.md) |
-| Read LAMMPS logs, dumps, and data files, or build a start configuration | [Simulate](simulate.md) |
+| Read LAMMPS logs, dumps, and data files, build a start configuration, or size a periodic cylinder | [Simulate](simulate.md) |
 | Color a figure the way the studies' figures are colored | [Viz](viz.md) |
 
 The [API reference](api.rst) documents every public name; the

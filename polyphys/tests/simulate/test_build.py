@@ -20,11 +20,13 @@ from polyphys.simulate.build import (
     _bracket,
     _march_curve,
     _plectoneme_curve,
+    blob_axial_extent,
     chain_angles,
     chain_bonds,
     chain_data,
     check_conformation,
     helix,
+    period_from_spans,
     plectoneme_ring,
     resample_curve,
 )
@@ -984,6 +986,131 @@ def test_check_conformation_rejects_bad_arguments(
 
     with pytest.raises(ValueError, match=match):
         check_conformation(data, **arguments)
+
+
+# Sizing a periodic cylinder
+
+
+def test_period_from_spans_is_factor_times_linear_percentile() -> None:
+    """The period is the factor times the linearly interpolated percentile:
+    the 95th percentile of 1 to 100 lies at rank 0.95 * 99 = 94.05, so 95.05,
+    and three times it is 285.15."""
+    spans = np.arange(1.0, 101.0)
+
+    period = period_from_spans(spans)
+
+    # Tolerance: float64 round-off in the interpolation and the product.
+    assert period == pytest.approx(285.15, rel=1e-12)
+
+
+def test_period_from_spans_pools_every_frame_and_replicate() -> None:
+    """The period does not depend on how the spans are shaped: a
+    replicates-by-frames array gives the period of its flattened values."""
+    spans = np.linspace(4.0, 40.0, 100).reshape(10, 10)
+
+    period = period_from_spans(spans)
+
+    assert period == period_from_spans(spans.ravel())
+
+
+def test_period_from_spans_at_percentile_100_is_factor_times_maximum() -> None:
+    """At the 100th percentile the period is the factor times the largest
+    span."""
+    spans = [2.0, 7.0, 5.0]
+
+    period = period_from_spans(spans, factor=2.0, percentile=100.0)
+
+    assert period == 14.0
+
+
+@pytest.mark.parametrize("factor", [
+    pytest.param(0.5, id="half"),
+    pytest.param(4.0, id="four"),
+])
+def test_period_from_spans_is_linear_in_factor(factor: float) -> None:
+    """Scaling the safety factor scales the period by the same amount."""
+    spans = np.linspace(4.0, 40.0, 37)
+
+    period = period_from_spans(spans, factor=factor)
+
+    # Tolerance: float64 round-off in one product.
+    assert period == pytest.approx(factor * period_from_spans(spans,
+                                                              factor=1.0),
+                                   rel=1e-14)
+
+
+@pytest.mark.parametrize("spans, kwargs, match", [
+    pytest.param([], {}, "at least one span", id="empty"),
+    pytest.param([1.0, np.nan], {}, "finite", id="nan"),
+    pytest.param([1.0, np.inf], {}, "finite", id="inf"),
+    pytest.param([1.0, -1.0], {}, "non-negative", id="negative"),
+    pytest.param([1.0], {"factor": 0.0}, "'factor' must be positive",
+                 id="factor-zero"),
+    pytest.param([1.0], {"percentile": 0.0}, r"in \(0, 100\]",
+                 id="percentile-zero"),
+    pytest.param([1.0], {"percentile": 101.0}, r"in \(0, 100\]",
+                 id="percentile-above-100"),
+])
+def test_period_from_spans_rejects_bad_arguments(
+    spans: list[float], kwargs: dict[str, float], match: str
+) -> None:
+    """An empty, non-finite, or negative span, a factor that is not
+    positive, or a percentile outside (0, 100] raises ``ValueError``."""
+    with pytest.raises(ValueError, match=match):
+        period_from_spans(spans, **kwargs)
+
+
+def test_blob_axial_extent_is_the_scaling_law() -> None:
+    """The extent is N a (a/D)^(2/3) with prefactor 1: 1000 * 8^(-2/3) =
+    250 for N = 1000, a = 1, and D = 8."""
+    extent = blob_axial_extent(1000, 1.0, 8.0)
+
+    # Tolerance: float64 round-off in the power.
+    assert extent == pytest.approx(250.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("kwargs, ratio", [
+    pytest.param({"n_beads": 2000}, 2.0, id="double-n"),
+    pytest.param({"diameter": 64.0}, 0.25, id="eight-times-d"),
+    pytest.param({"prefactor": 1.1}, 1.1, id="prefactor"),
+])
+def test_blob_axial_extent_scales_as_n_and_d_to_minus_two_thirds(
+    kwargs: dict[str, float], ratio: float
+) -> None:
+    """The extent is linear in N and in the prefactor and goes as
+    D^(-2/3): doubling N doubles it, and an eight times wider cylinder
+    quarters it."""
+    base = {"n_beads": 1000, "bead_size": 1.0, "diameter": 8.0}
+
+    extent = blob_axial_extent(**{**base, **kwargs})
+
+    # Tolerance: float64 round-off in the power.
+    assert extent == pytest.approx(ratio * blob_axial_extent(**base),
+                                   rel=1e-12)
+
+
+@pytest.mark.parametrize("args, kwargs, match", [
+    pytest.param((0, 1.0, 8.0), {}, "'n_beads' must be 1 or more",
+                 id="no-beads"),
+    pytest.param((10.0, 1.0, 8.0), {}, "'n_beads' must be an integer",
+                 id="float-beads"),
+    pytest.param((10, 0.0, 8.0), {}, "'bead_size' must be positive",
+                 id="bead-size-zero"),
+    pytest.param((10, 1.0, 1.0), {}, "larger than 'bead_size'",
+                 id="diameter-equal-to-bead"),
+    pytest.param((10, 1.0, np.inf), {}, "larger than 'bead_size'",
+                 id="diameter-infinite"),
+    pytest.param((10, 1.0, 8.0), {"prefactor": -1.0},
+                 "'prefactor' must be positive", id="prefactor-negative"),
+])
+def test_blob_axial_extent_rejects_bad_arguments(
+    args: tuple[Any, ...], kwargs: dict[str, float], match: str
+) -> None:
+    """A bead count below 1 or not an integer, a size or prefactor that is
+    not positive, or a diameter not larger than the bead raises
+    ``ValueError``."""
+    with pytest.raises(ValueError, match=match):
+        blob_axial_extent(*args, **kwargs)
 
 
 # LAMMPS

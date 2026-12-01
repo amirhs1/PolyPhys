@@ -3,7 +3,8 @@
 {mod}`polyphys.simulate` reads the files LAMMPS writes and writes the files a
 run starts from, without MDAnalysis: a log into DataFrames, a text dump one
 frame at a time, a data file of atoms, bonds, and angles, and a bead-spring
-start configuration. The [API reference](api.rst) documents each function.
+start configuration; it also sizes the period of a cylinder with periodic
+ends. The [API reference](api.rst) documents each function.
 
 ## Reading LAMMPS log files
 
@@ -169,3 +170,63 @@ script that runs a built start under a chosen integrator, and
 `check_starts.sh`, which builds the three example starts and runs each
 under all of them; the same matrix runs as the `lammps`-marked tests when a
 LAMMPS executable is available (see the Testing page).
+
+## Sizing a periodic cylinder
+
+A chain in a cylinder with periodic ends must not reach its own periodic
+image: the period $l_{\mathrm{cyl}}$, the cylinder's length along its axis,
+has to exceed the chain's extent along the axis. A longer period is not
+free, since at a fixed crowder volume fraction the number of crowders grows
+in proportion to $l_{\mathrm{cyl}}$. `polyphys.simulate.build` sizes the
+period in two ways, both in units of $\sigma$.
+
+From a reference run, `period_from_spans` takes the chain's span $s$ along
+the axis in each frame, `polyphys.analyze.measurer.fsd` along the cylinder's
+axis in the unwrapped frame (the probes' `fsdT`), and returns
+$l_{\mathrm{cyl}} = k\,s_q$: the safety factor $k$, 3 by default, times the
+percentile $s_q$ of the spans over all frames and replicates, the 95th by
+default. An upper percentile, not the mean span or the radius of gyration,
+bounds the extent the chain reaches in its fluctuations. A crowder-free
+reference suits a crowded run, and so does a reference at a lower volume
+fraction, since crowders compress the chain:
+
+```python
+import numpy as np
+from polyphys.simulate.build import period_from_spans
+
+# spans: fsdT of the reference run, one row per replicate
+spans = np.array([[30.2, 34.8, 31.5], [33.1, 29.7, 36.0]])
+lcyl = period_from_spans(spans)              # 3 x the 95th percentile
+lcyl = period_from_spans(spans, factor=2.5, percentile=99.0)
+```
+
+With no reference run, `blob_axial_extent` gives the blob-scaling estimate
+of the extent of a self-avoiding chain of $N$ beads of size $a$ in a
+cylinder of diameter $D$,
+
+$$
+R_\parallel = c\,N a \left(\frac{a}{D}\right)^{2/3},
+$$
+
+a line of blobs of size $D$, each holding about $(D/a)^{5/3}$ beads (Daoud
+and de Gennes, J. Phys. France 38, 85 (1977), Eq. 2.11), and
+$k R_\parallel$ is a first period. The scaling argument gives no prefactor
+$c$, so `prefactor` is 1 by default; fits to bead-spring simulations give
+$c \approx 1.0$ (Jun, Thirumalai, and Ha, Phys. Rev. Lett. 101, 138101
+(2008), from their fitted free energy) and $c \approx 1.1$ (Jung, Jun, and
+Ha, Phys. Rev. E 79, 061912 (2009), at $N = 256$). Pass the diameter the
+prefactor was fitted with, such as $D - a$, the diameter the bead centers
+reach. The estimate needs a long chain in a cylinder much wider than a
+bead; for a short chain or a narrow cylinder its prefactor is uncertain, and
+a reference run's percentile is preferred:
+
+```python
+from polyphys.simulate.build import blob_axial_extent
+
+extent = blob_axial_extent(1000, 1.0, 8.0)   # 1000 x 8**(-2/3) = 250
+lcyl = 3 * extent
+```
+
+Each run's own $l_{\mathrm{cyl}}$ is in its name and its lineage, so an
+analysis of runs whose period changes with the volume fraction reads the
+right value for each run.
