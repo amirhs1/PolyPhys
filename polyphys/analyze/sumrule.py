@@ -25,6 +25,18 @@ scale-invariant. :func:`space_profiles` warns when a profile sums to one,
 the signature of a profile normalized by its sum, but cannot detect the
 other normalizations from one profile.
 
+The error of ``<prop>-norm`` is ``<prop>-norm-err``, which
+:mod:`polyphys.analyze.pipeline` writes into the ``ensAvg`` file from the
+wholes, by the delta method or the jackknife over the wholes, under the
+default normalizer of :data:`PROFILE_NORMALIZERS`; along :math:`z` it is
+the error of the folded curve. :func:`space_profiles` carries it through
+under that normalizer and drops it under another. The older
+``<prop>-norm-sem``, the SEM across profiles normalized separately for
+each whole, is carried and dropped the same way.
+
+.. deprecated:: 1.1.0
+   ``<prop>-norm-sem`` will be removed in 2.0.0; use ``<prop>-norm-err``.
+
 Notation
 ========
 
@@ -395,7 +407,10 @@ def normalize_z(
     The ``-var`` and ``-sem`` columns of the input are averaged like every
     other numeric column, which is what the research code did; the result
     is not the uncertainty of the folded mean, which would need the
-    per-replicate folded profiles. Time and space are
+    per-replicate folded profiles. ``<prop>-norm-err`` from
+    :mod:`polyphys.analyze.pipeline` is computed from those folded
+    profiles and written into both mirror rows, so the average returns it
+    unchanged. Time and space are
     :math:`O(n_\\text{bins} \\, n_\\text{cols})`.
 
     .. versionadded:: 0.6.0
@@ -578,17 +593,30 @@ def space_profiles(
         - ``<prop>-normalizer`` and ``<prop>-norm``: from
           :func:`normalize_r` or, for ``'z'``, :func:`normalize_z` with
           folding, so that a ``'z'`` profile has ``ceil(n / 2)`` rows.
+        - ``<prop>-norm-err``, when the file has it and `normalizer` is
+          None: carried through from the file. It is the error of
+          ``<prop>-norm``, which :mod:`polyphys.analyze.pipeline` writes
+          from the wholes by the delta method or the jackknife over the
+          wholes (see :class:`~polyphys.analyze.pipeline.Derived`); for
+          ``'z'`` it is the error of the folded curve, equal in both mirror
+          rows, so the fold returns it unchanged.
         - ``<prop>-norm-sem``, when the file has it and `normalizer` is
           None: carried through from the file and, for ``'z'``, folded
           like every other numeric column.
           :mod:`polyphys.analyze.pipeline` writes it as the standard error
           over the wholes of each whole's profile divided by its own value
           in the bin the default normalizer names: the SEM across profiles
-          normalized separately for each whole. Normalization is
-          nonlinear, so it is not generally an uncertainty estimate for
-          ``<prop>-norm``, the normalized ensemble mean. With an explicit
-          `normalizer` the column no longer matches ``<prop>-norm``'s
-          reference bin, so it is dropped with a warning.
+          normalized separately for each whole, the error of the mean of
+          the per-whole ratios. It is not the error of ``<prop>-norm``,
+          the normalized ensemble mean.
+
+          .. deprecated:: 1.1.0
+             ``<prop>-norm-sem`` will be removed in 2.0.0; use
+             ``<prop>-norm-err``.
+
+          With an explicit `normalizer` neither error column matches
+          ``<prop>-norm``'s reference value, so each is dropped with a
+          warning.
         - ``bin_center-norm``: ``bin_center`` divided by its maximum.
         - ``ensemble_long``, the file's state-point name; one column per
           entry of `physical_attrs`; `crowder_attr`; and
@@ -620,8 +648,9 @@ def space_profiles(
         If a file's ``<prop>-mean`` sums to one within ``1e-6``, which marks
         a profile normalized by its sum; the file is processed regardless,
         since a raw profile can sum to one by coincidence. If a file has a
-        ``<prop>-norm-sem`` column and `normalizer` is not None; the column
-        is dropped. Also if a file's reference value is zero; its
+        ``<prop>-norm-err`` or ``<prop>-norm-sem`` column and `normalizer`
+        is not None; the column is dropped. Also if a file's reference
+        value is zero; its
         ``<prop>-norm`` is then zero.
 
     Examples
@@ -675,10 +704,11 @@ def space_profiles(
     - ``<prop>-norm`` is the normalized ensemble average, the published
       estimator (Jeon et al., 2016, p. 9788: a time average within each
       run, then over runs, then normalized by the far-field value), not the
-      average of per-whole normalized profiles. The file's
-      ``<prop>-norm-sem`` is the SEM across profiles normalized separately
-      for each whole at the same bin. It is not generally an uncertainty
-      estimate for the normalized ensemble mean.
+      average of per-whole normalized profiles. Its error is the file's
+      ``<prop>-norm-err``. The file's deprecated ``<prop>-norm-sem`` is the
+      SEM across profiles normalized separately for each whole at the same
+      bin, the error of the mean of the per-whole ratios, not of the
+      normalized ensemble mean.
 
     References
     ----------
@@ -698,7 +728,8 @@ def space_profiles(
        to one.
     .. versionchanged:: 1.1.0
        With `is_save`, the ``space`` directory also gets its provenance
-       record.
+       record. Carry ``<prop>-norm-err`` through, or drop it under an
+       explicit normalizer.
     """
     invalid_keyword(quantity, ["Rho", "Phi"])
     if species not in species_sizes:
@@ -754,17 +785,17 @@ def space_profiles(
                 UserWarning,
             )
 
-        # The pipeline's per-whole error belongs to the default normalizer;
-        # with another, it would not describe <prop>-norm.
-        norm_sem = f"{prop}-norm-sem"
-        if norm_sem in ens_avg.columns and normalizer is not None:
-            warnings.warn(
-                f"Dropping '{norm_sem}' of '{ens_avg_csv[0]}': it is the"
-                f" error under the default normalizer {default!r}, not under"
-                f" {normalizer!r}.",
-                UserWarning,
-            )
-            ens_avg = ens_avg.drop(columns=norm_sem)
+        # The pipeline's errors belong to the default normalizer; with
+        # another, they would not describe <prop>-norm.
+        for norm_column in (f"{prop}-norm-sem", f"{prop}-norm-err"):
+            if norm_column in ens_avg.columns and normalizer is not None:
+                warnings.warn(
+                    f"Dropping '{norm_column}' of '{ens_avg_csv[0]}': it is"
+                    f" the error under the default normalizer {default!r},"
+                    f" not under {normalizer!r}.",
+                    UserWarning,
+                )
+                ens_avg = ens_avg.drop(columns=norm_column)
 
         # One term of the sum rule: phi / a, or rho * a**2
         size = getattr(prop_info, size_attr)

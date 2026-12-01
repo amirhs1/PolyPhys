@@ -60,11 +60,15 @@ build the kinds the studies use:
 
 The density profiles that {class}`~polyphys.analyze.pipeline.LocalDensities`
 adds to a histogram, `<direction>Rho<species>` and
-`<direction>Phi<species>`, also carry `<property>-norm-sem` in their
-ensemble average: the SEM across profiles normalized separately for each
-whole, not generally an uncertainty estimate for the normalized ensemble
-mean, which {func}`~polyphys.analyze.sumrule.space_profiles`
-carries into the `space` table.
+`<direction>Phi<species>`, also carry `<property>-norm-err` in their
+ensemble average: the error of the normalized ensemble mean
+`<property>-norm` that {func}`~polyphys.analyze.sumrule.space_profiles`
+computes, by the delta method or the jackknife over the wholes, and, along
+`z`, the error of the folded curve. `space_profiles` carries it into the
+`space` table. They also carry the deprecated `<property>-norm-sem`, the
+SEM across profiles normalized separately for each whole, which will be
+removed in 2.0.0. The [Density](density.md) page, "The density sum rule",
+gives both.
 
 A table lists each artifact once; listing one twice is an error, and so is
 naming one output twice, among the outputs the hooks declare with their
@@ -124,7 +128,9 @@ through under the property's own name.
   read from the attribute the spec's `species_sizes` names. The module
   imports no density model; the study's driver supplies one, as "Building
   the density kernel" below shows. The two profiles' ensemble averages
-  carry `<property>-norm-sem` beside `-mean`, `-var`, and `-sem`.
+  carry `<property>-norm-err` and the deprecated `<property>-norm-sem`
+  beside `-mean`, `-var`, and `-sem`; `norm_error='jackknife'` takes the
+  jackknife over the wholes for `-norm-err` instead of the delta method.
 
 {class}`~polyphys.analyze.pipeline.FociPairDistances`
 : Turns the `(n_frames, n_foci, n_foci)` distance-matrix time series of

@@ -326,12 +326,10 @@ averages them over replicates into the `ensAvg` profiles that
 {func}`~polyphys.analyze.sumrule.space_profiles` reads. The sum rule is
 linear in the profiles, so averaging over wholes and summing over species
 commute; its normalization is not, and the published estimator normalizes
-the ensemble average. The pipeline also divides each whole's profile by its
-own value in the normalizer's bin and writes the standard error over the
-wholes as `<prop>-norm-sem` in the `ensAvg` file, which `space_profiles`
-carries through. `<prop>-norm-sem` is the SEM across profiles normalized
-separately for each whole. It is not generally an uncertainty estimate for
-the normalized ensemble mean (see "The density sum rule" below).
+the ensemble average. The pipeline writes the error of that normalized
+ensemble average as `<prop>-norm-err` in the `ensAvg` file, from the wholes,
+and `space_profiles` carries it through (see "The density sum rule"
+below).
 
 ## The density sum rule
 
@@ -400,19 +398,49 @@ layering is weak, which the ratio `kappa = (D - a_c) / a_c` controls (Sadeghi
 Isfahani, 2024, chapter 3).
 
 The ensAvg file's `-sem` is the error of the mean profile, not of the ratio
-of a bin to its normalizer. The pipeline (`reduce_space` with
-`LocalDensities`) also writes `<prop>-norm-sem` beside the ensAvg columns:
-each whole's profile is divided by its own value in the bin the default
-normalizer names, the first, the last, or the bin where the ensemble average
-peaks, and the standard error is taken over the wholes, which are
-independent runs. `<prop>-norm-sem` is the SEM across profiles normalized
-separately for each whole. It is not generally an uncertainty estimate for
-the normalized ensemble mean: normalization is nonlinear, so the mean of the
-normalized wholes and the normalized mean differ. The curve itself stays the
-normalized ensemble average, the published estimator.
-`space_profiles` carries the column through under the default normalizer,
-folding it along `z`, and drops it with a warning under an explicit one.
-`sum_rule_profiles` adds the species' columns in quadrature as
+of a bin to its normalizer. `<prop>-norm` is the ensemble mean `m_b` in bin
+`b` divided by its own value `m_r` in the reference bin `r`, which the
+default normalizer names: the first, the last, or the bin where the ensemble
+average peaks. Both means run over the same wholes, so `<prop>-norm` is a
+ratio of two correlated means. The pipeline (`reduce_space` with
+`LocalDensities`) writes its error as `<prop>-norm-err` beside the ensAvg
+columns, from the `n` wholes `x_kb`, which are independent runs:
+
+- `'delta'`, the default, the first-order delta method, the ratio row of the
+  NIST/SEMATECH e-Handbook, section 2.5.5.2:
+  `sqrt( sum_k (x_kb - R_b x_kr)^2 / (n (n - 1)) ) / m_r`, with
+  `R_b = m_b / m_r`;
+- `'jackknife'`, the jackknife over the wholes (Young, arXiv:1210.3781v3,
+  eqs. 39, 42, 47, and 52): `sqrt( (n - 1) / n * sum_k (R_(k)b - mean_k R_(k)b)^2 )`,
+  with `R_(k)b` the ratio of the means without whole `k`.
+
+`LocalDensities(norm_error='jackknife')` picks the second. The two agree to
+first order when the reference bin varies little between the wholes. Both
+are zero in the reference bin of an `r` profile, unchanged by the scale of
+the sum rule, and NaN for one whole; a zero reference mean gives NaN with a
+warning. Along `z`, each whole is folded about the middle of its bins
+first, by the mirror-bin rule of `normalize_z`, so a `z` `<prop>-norm-err`
+is the error of the folded curve; it is written into both mirror rows, so
+the fold in `space_profiles` returns it unchanged. The curve itself stays
+the normalized ensemble average, the published estimator.
+`space_profiles` carries the column through under the default normalizer
+and drops it with a warning under an explicit one.
+
+The pipeline also writes `<prop>-norm-sem`: each whole's profile is divided
+by its own value in the reference bin, and the standard error is taken over
+the wholes. That is the error of the mean of the per-whole ratios, a curve
+PolyPhys does not report, not the error of `<prop>-norm`: normalization is
+nonlinear, so the mean of the normalized wholes and the normalized mean
+differ, and the two errors part when the reference bin varies a lot between
+the wholes. `space_profiles` carries it through and drops it like
+`<prop>-norm-err`, folding it along `z` by averaging mirror bins.
+
+```{deprecated} 1.1.0
+`<prop>-norm-sem` will be removed in 2.0.0; use `<prop>-norm-err`.
+`reduce_space` warns with `DeprecationWarning` once per call that writes it.
+```
+
+`sum_rule_profiles` adds the species' `-norm-sem` columns in quadrature as
 `<prop>Sum-norm-sem`. The quadrature sum assumes that the species' errors
 are independent, although excluded volume correlates the species within a
 whole; it refers to the sum of the separately normalized species, and to
@@ -431,3 +459,9 @@ whole; it refers to the sum of the separately normalized species, and to
   9786-9796 (2016). <https://doi.org/10.1039/c6sm01924b>
 - MAICoS, `DensitySphere`, for the half-box warning.
   <https://maicos-analysis.org/>
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 2.5.5.2,
+  "Formulas for functions of two variables", the row for a ratio of means.
+  <https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm>
+- P. Young, "Everything you wanted to know about Data Analysis and Fitting
+  but were afraid to ask", arXiv:1210.3781v3 (2014), section II.2.2, for
+  the jackknife. <https://arxiv.org/abs/1210.3781>
