@@ -20,15 +20,17 @@ Examples
 >>> sorted(values)
 ['D', 'N', 'ac']
 """
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from hypothesis import assume
 from hypothesis import strategies as st
 
 from polyphys.manage.parser import KeywordSpec, ParserBase
 from polyphys.manage.types import LineageT
 
 __all__ = ['keyword_text', 'lineage_names', 'stored_values']
+
+_PLACE = Decimal('0.001')
+_LOWEST = Decimal('0.001')
 
 
 def keyword_text(value: int | Decimal) -> str:
@@ -50,13 +52,41 @@ def keyword_text(value: int | Decimal) -> str:
     return str(int(number)) if number.is_integer() else repr(number)
 
 
-def _values(spec: KeywordSpec) -> st.SearchStrategy[int | Decimal]:
+def _values(
+    spec: KeywordSpec, above: Decimal | None = None,
+    below: Decimal | None = None,
+) -> st.SearchStrategy[int | Decimal]:
     """The values of one keyword: integers from 0 to 100000, or decimals
-    with up to three places from 0.001 to 1000."""
+    with up to three places from 0.001 to 1000, narrowed to those whose
+    stored value (:func:`_stored`) is strictly above `above` and strictly
+    below `below`."""
     if spec.kind is int:
-        return st.integers(min_value=0, max_value=100_000)
-    return st.decimals(min_value=Decimal('0.001'), max_value=Decimal('1000'),
-                       places=3, allow_nan=False, allow_infinity=False)
+        low, high = 0, 100_000
+        if above is not None:
+            low = max(low, int(above.to_integral_value(ROUND_FLOOR)) + 1)
+        if below is not None:
+            high = min(high, int(below.to_integral_value(ROUND_CEILING)) - 1)
+        return st.integers(min_value=low, max_value=high)
+    lowest, highest = _LOWEST, Decimal('1000')
+    assert spec.scale > 0
+    scale, offset = Decimal(repr(spec.scale)), Decimal(repr(spec.offset))
+    if above is not None:
+        written = (above - offset) / scale
+        lowest = max(lowest, written.quantize(_PLACE, ROUND_FLOOR) + _PLACE)
+    if below is not None:
+        written = (below - offset) / scale
+        highest = min(highest,
+                      written.quantize(_PLACE, ROUND_CEILING) - _PLACE)
+    return st.decimals(min_value=lowest, max_value=highest, places=3,
+                       allow_nan=False, allow_infinity=False)
+
+
+def _stored(spec: KeywordSpec, value: int | Decimal) -> Decimal:
+    """The value a parser stores for `value`, :math:`y = s x + c`, in exact
+    decimal arithmetic."""
+    if isinstance(value, int):
+        return Decimal(value)
+    return Decimal(repr(spec.scale)) * value + Decimal(repr(spec.offset))
 
 
 @st.composite
@@ -70,26 +100,57 @@ def lineage_names(
     The keywords follow the lineage's pattern, each followed by the text of
     its value (:func:`keyword_text`); in a ``segment`` name the segment
     keyword ``j`` follows a dot, as the probes write it. In a cylinder,
-    a name is kept only when the cylinder size exceeds every species' size,
-    so that each species' centers have room and the parser's bulk values
-    exist (:func:`~polyphys.manage.utils.number_density_cylinder`).
+    the name is built so that the cylinder size exceeds every species'
+    size, so that each species' centers have room and the parser's bulk
+    values exist (:func:`~polyphys.manage.utils.number_density_cylinder`):
+    the keyword that sets the cylinder size is drawn first, above every
+    size a species can have, and then each species-size keyword of the
+    pattern below the cylinder size. A species whose size the pattern does
+    not set has the parser's default size, or 0 without one. No draw is
+    rejected.
 
     Returns
     -------
     tuple of (str, dict)
         The name, and each keyword of the pattern mapped to its value.
+
+    Examples
+    --------
+    >>> from hypothesis import find
+    >>> from polyphys.tests.synthetic import RingCyl
+    >>> name, values = find(lineage_names(RingCyl, 'space'), lambda _: True)
+    >>> list(values)
+    ['ns', 'nl', 'al', 'D', 'ac']
+    >>> values['D'] > max(values['al'], values['ac'], 1)
+    True
     """
     keywords = parser_class._keywords
     patterns = parser_class._patterns
     assert keywords is not None and patterns is not None
-    values = {keyword: draw(_values(keywords[keyword]))
-              for keyword in patterns[lineage]}
-    if parser_class._geometry == 'cylindrical':
-        stored = {**parser_class._defaults,
-                  **stored_values(parser_class, values)}
-        if 'dcyl' in stored:
-            assume(all(stored.get(species.size, 0.0) < stored['dcyl']
-                       for species in parser_class._species))
+    pattern = patterns[lineage]
+    drawn: dict[str, int | Decimal] = {}
+    cylinder = [keyword for keyword in pattern
+                if keywords[keyword].attr == 'dcyl']
+    if parser_class._geometry == 'cylindrical' and cylinder:
+        sizes = {species.size for species in parser_class._species}
+        size_keywords = [keyword for keyword in pattern
+                         if keywords[keyword].attr in sizes]
+        unset = sizes - {keywords[keyword].attr for keyword in size_keywords}
+        floor = max(
+            [Decimal(repr(parser_class._defaults.get(size, 0)))
+             for size in unset]
+            + [_stored(keywords[keyword],
+                       0 if keywords[keyword].kind is int else _LOWEST)
+               for keyword in size_keywords],
+            default=Decimal(0))
+        cylinder_spec = keywords[cylinder[0]]
+        drawn[cylinder[0]] = draw(_values(cylinder_spec, above=floor))
+        dcyl = _stored(cylinder_spec, drawn[cylinder[0]])
+        for keyword in size_keywords:
+            drawn[keyword] = draw(_values(keywords[keyword], below=dcyl))
+    values = {keyword: drawn[keyword] if keyword in drawn
+              else draw(_values(keywords[keyword]))
+              for keyword in pattern}
     parts = [('.' if keyword == 'j' else '') + keyword + keyword_text(value)
              for keyword, value in values.items()]
     return ''.join(parts), values
