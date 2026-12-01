@@ -34,11 +34,12 @@ The module ships no study's parser: a study declares its own, as the
    raises :exc:`ImportError` that says where it went.
 
 .. versionchanged:: 1.1.0
-   The parsers of ``TransFociCyl``, ``TransFociCub``, and ``HnsCub`` are
-   now in the companion repository
+   The parsers of ``TransFociCyl`` and ``TransFociCub`` are now in the
+   companion repository
    `polyphys-lab <https://github.com/amirhs1/polyphys-lab>`_, as
    ``polyphys_lab.<study>.parser``, and the :exc:`ImportError` points
-   there.
+   there. The parser of ``HnsCub`` is not distributed, and its
+   :exc:`ImportError` says so.
 
 Dependencies
 ============
@@ -57,10 +58,14 @@ Examples
 2.0
 
 >>> import polyphys.manage.parser as parser
+>>> parser.TransFociCub  # doctest: +ELLIPSIS
+Traceback (most recent call last):
+...
+ImportError: TransFociCub moved out of PolyPhys in 1.0.0, to polyphys_lab...
 >>> parser.HnsCub  # doctest: +ELLIPSIS
 Traceback (most recent call last):
 ...
-ImportError: HnsCub moved out of PolyPhys in 1.0.0, to polyphys_lab.hns_cub...
+ImportError: HnsCub moved out of PolyPhys in 1.0.0; its parser is not...
 
 Notes
 =====
@@ -95,10 +100,12 @@ __all__ = [
 # each with its package in polyphys-lab, polyphys_lab.<folder>.
 _LAB_URL = 'https://github.com/amirhs1/polyphys-lab'
 _MOVED_STUDIES: dict[str, str] = {
-    'HnsCub': 'hns_cub',
     'TransFociCub': 'trans_foci_cub',
     'TransFociCyl': 'trans_foci_cyl',
 }
+# The parsers of the published studies that left this module in 1.0.0 and
+# are not distributed anywhere.
+_UNDISTRIBUTED_STUDIES: frozenset[str] = frozenset({'HnsCub'})
 
 # A keyword is a run of letters (or hyphens); its value is the text up to the
 # next keyword.
@@ -1234,18 +1241,20 @@ class ParserBase:
 
 def __getattr__(name: str) -> object:
     """
-    Say where a study parser that left this module in 1.0.0 went.
+    Say where a study parser that left this module in 1.0.0 went, or that
+    it is not distributed.
 
     Python calls this (:pep:`562`) only for a name the module does not
     define. An :exc:`ImportError`, not an :exc:`AttributeError`, so that
-    ``from polyphys.manage.parser import HnsCub`` shows the message: Python
-    replaces an :exc:`AttributeError` raised here with its own.
+    ``from polyphys.manage.parser import TransFociCub`` shows the message:
+    Python replaces an :exc:`AttributeError` raised here with its own.
 
     Raises
     ------
     ImportError
         If `name` is the parser of a published study that left the
-        module.
+        module: the message names its ``polyphys_lab`` module, or says
+        that the parser is not distributed.
     AttributeError
         For any other name.
     """
@@ -1255,5 +1264,10 @@ def __getattr__(name: str) -> object:
             f"polyphys_lab.{_MOVED_STUDIES[name]}.parser in the "
             f"polyphys-lab repository, {_LAB_URL}; copy it into your "
             f"study's code.")
+    if name in _UNDISTRIBUTED_STUDIES:
+        raise ImportError(
+            f"{name} moved out of PolyPhys in 1.0.0; its parser is not "
+            f"distributed. Declare your study's parser on ParserBase, as "
+            f"the \"Studies\" page of the documentation shows.")
     raise AttributeError(
         f"module 'polyphys.manage.parser' has no attribute {name!r}")

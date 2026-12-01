@@ -1172,7 +1172,6 @@ def test_keyword_spec_rejects_bad_declaration(kwargs, match):
 
 
 @pytest.mark.parametrize('name, message', [
-    pytest.param('HnsCub', 'polyphys_lab.hns_cub.parser', id='HnsCub'),
     pytest.param('TransFociCub', 'polyphys_lab.trans_foci_cub.parser',
                  id='TransFociCub'),
     pytest.param('TransFociCyl', 'polyphys_lab.trans_foci_cyl.parser',
@@ -1185,6 +1184,16 @@ def test_moved_study_parser_import_raises_import_error(name, message):
 
     with pytest.raises(ImportError, match=re.escape(message)):
         getattr(module, name)
+
+
+def test_undistributed_study_parser_import_raises_import_error():
+    """Importing HnsCub says its parser is not distributed, naming no place."""
+    module = importlib.import_module('polyphys.manage.parser')
+
+    with pytest.raises(ImportError, match='is not distributed') as excinfo:
+        getattr(module, 'HnsCub')
+    assert 'polyphys_lab' not in str(excinfo.value)
+    assert 'polyphys-lab' not in str(excinfo.value)
 
 
 def test_unknown_name_raises_attribute_error():
