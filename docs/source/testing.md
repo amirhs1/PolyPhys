@@ -168,8 +168,9 @@ synthetic scheme of the same geometry and species in
 TransFociCub, and `RingCyl` for TransFociCyl. A parser reads only the
 keywords of its own pattern, by name and in any order, so it skips the
 others, such as `kbmm` and `epshc` of HnsCub. The probe specs are the
-tests' own, with the values of the studies' specs in polyphys-lab, which
-also holds the tests that need a study's parser or tier C data.
+tests' own, with the values of the TransFociCub and TransFociCyl specs in
+polyphys-lab, which also holds those two studies' tests that need a
+study's parser or tier C data.
 
 A polymer dump holds only the polymer group, so it is opened with the data
 file of the whole without crowders of its family and replicate, whose atoms
