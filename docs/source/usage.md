@@ -66,9 +66,10 @@ For example, the end-to-end distance and the span along `z` of three beads:
 {func}`~polyphys.analyze.sumrule.space_profiles` scales each species'
 ensemble-averaged profile by its size and normalizes it, giving one row per
 bin and state point with the columns `<prop>-scale`, `<prop>-normalizer`,
-`<prop>-norm`, and, under the default normalizer, `<prop>-norm-sem`;
+`<prop>-norm`, and, under the default normalizer, `<prop>-norm-err`, the
+error of `<prop>-norm`, and the deprecated `<prop>-norm-sem`;
 {func}`~polyphys.analyze.sumrule.sum_rule_profiles` sums the species into
 `<prop>Sum-norm`. The inputs must be raw ensemble averages, and
-`<prop>-norm-sem` is not generally an uncertainty estimate for the
-normalized ensemble mean. The [Density](density.md) page, "The density sum
-rule", gives the rule, the normalizers, and the error columns.
+`<prop>-norm-sem`, which will be removed in 2.0.0, is not the error of
+`<prop>-norm`. The [Density](density.md) page, "The density sum rule",
+gives the rule, the normalizers, and the error columns.

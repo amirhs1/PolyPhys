@@ -58,8 +58,8 @@ def make_profile_space(tmp_path):
 
     Takes the property, the bin centers, one '-mean' column per state
     point, the ensemble_long names (default: two ChainCyl points), and
-    optionally one '-norm-sem' column per state point. Returns the ensAvg
-    directory, ending with '/'.
+    optionally one '-norm-sem' and one '-norm-err' column per state point.
+    Returns the ensAvg directory, ending with '/'.
     """
     cyl_states = [
         "N200r10.5lz25.0ac1.5nc1000dt0.005bdump2000adump5000",
@@ -67,12 +67,15 @@ def make_profile_space(tmp_path):
     ]
 
     def _make(prop, bin_center, means, states=cyl_states, group="all",
-              norm_sems=None):
+              norm_sems=None, norm_errs=None):
         ens_avg_dir = tmp_path / "analysis" / f"N200-{group}-ensAvg"
         ens_avg_dir.mkdir(parents=True, exist_ok=True)
         if norm_sems is None:
             norm_sems = [None] * len(means)
-        for state, mean, norm_sem in zip(states, means, norm_sems):
+        if norm_errs is None:
+            norm_errs = [None] * len(means)
+        for state, mean, norm_sem, norm_err in zip(states, means, norm_sems,
+                                                   norm_errs):
             frame = pd.DataFrame({
                 "bin_center": bin_center,
                 f"{prop}-mean": mean,
@@ -81,6 +84,8 @@ def make_profile_space(tmp_path):
             })
             if norm_sem is not None:
                 frame[f"{prop}-norm-sem"] = norm_sem
+            if norm_err is not None:
+                frame[f"{prop}-norm-err"] = norm_err
             frame.to_csv(ens_avg_dir / f"{state}-{group}-{prop}-ensAvg.csv",
                          index=False)
         return str(ens_avg_dir) + "/"
@@ -613,6 +618,49 @@ def test_space_profiles_drops_norm_sem_under_an_explicit_normalizer(
         space = space_profiles(database, "Phi", "r", "Crd", ChainCyl, "N*",
                                [], "all", cyl_sizes, normalizer="max")
     assert "rPhiCrd-norm-sem" not in space.columns
+
+
+@pytest.mark.parametrize("direction, bin_center, mean, norm_err, expected", [
+    pytest.param("r", [0.5, 1.5, 2.5], [0.2, 0.3, 0.1], [0.0, 0.1, 0.2],
+                 [0.0, 0.1, 0.2], id="r"),
+    # The pipeline writes a folded error into both mirror rows, so the
+    # fold's average of the two returns it unchanged.
+    pytest.param("z", [-1.5, -0.5, 0.5, 1.5], [0.1, 0.3, 0.3, 0.1],
+                 [0.4, 0.2, 0.2, 0.4], [0.2, 0.4], id="z"),
+])
+def test_space_profiles_carries_norm_err_through(make_profile_space,
+                                                 cyl_sizes, direction,
+                                                 bin_center, mean, norm_err,
+                                                 expected):
+    """A file's '-norm-err' column passes through unchanged under the
+    default normalizer, along z as well."""
+    database = make_profile_space(f"{direction}PhiCrd", bin_center, [mean],
+                                  norm_errs=[norm_err])
+
+    space = space_profiles(database, "Phi", direction, "Crd", ChainCyl,
+                           "N*", [], "all", cyl_sizes)
+
+    # Exact: the mean of two equal float64 values is that value
+    np.testing.assert_allclose(space[f"{direction}PhiCrd-norm-err"],
+                               expected, rtol=0, atol=0)
+
+
+def test_space_profiles_drops_norm_err_under_an_explicit_normalizer(
+    make_profile_space, cyl_sizes
+):
+    """An explicit normalizer drops a file's '-norm-err', with a warning
+    that names the file and both normalizers."""
+    database = make_profile_space("rPhiCrd", [0.5, 1.5, 2.5],
+                                  [[0.2, 0.3, 0.1]],
+                                  norm_errs=[[0.0, 0.1, 0.2]])
+
+    with pytest.warns(UserWarning,
+                      match=r"Dropping 'rPhiCrd-norm-err' of '.*rPhiCrd-"
+                            r"ensAvg.csv'.*'first', not under 'max'"):
+        space = space_profiles(database, "Phi", "r", "Crd", ChainCyl, "N*",
+                               [], "all", cyl_sizes, normalizer="max")
+
+    assert "rPhiCrd-norm-err" not in space.columns
 
 
 @pytest.fixture

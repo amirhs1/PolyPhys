@@ -118,14 +118,24 @@ Conventions
   :func:`~polyphys.analyze.stats.sem_blocked`, since the frames of one
   run are correlated; across the wholes of an ensemble, independent
   runs, the organizer's plain standard error stays.
-- A density profile's ensemble average also carries ``<property>-norm-sem``,
-  the standard error over the wholes of each whole's profile divided by its
-  own value in the bin that the sum rule's default normalizer names
-  (:data:`~polyphys.analyze.sumrule.PROFILE_NORMALIZERS`): the SEM across
-  profiles normalized separately for each whole. Normalization is
-  nonlinear, so it is not generally an uncertainty estimate for the
-  normalized ensemble mean, and neither is the ensemble average's
-  ``-sem``. See :class:`Derived`.
+- A density profile's ensemble average also carries ``<property>-norm-err``,
+  the error of the normalized ensemble mean ``<property>-norm`` that
+  :func:`~polyphys.analyze.sumrule.space_profiles` computes: the ensemble
+  mean divided by its own value in the bin that the sum rule's default
+  normalizer names (:data:`~polyphys.analyze.sumrule.PROFILE_NORMALIZERS`).
+  That curve is a ratio of two correlated means over the same wholes, so its
+  error comes from the delta method by default or the jackknife over the
+  wholes; along ``z`` it is the error of the folded curve. See
+  :class:`Derived`.
+- Such a profile also carries ``<property>-norm-sem``, the SEM across
+  profiles normalized separately for each whole, which is the error of the
+  mean of the per-whole ratios, a curve PolyPhys does not report.
+  :func:`reduce_space` warns once per call with
+  :exc:`DeprecationWarning` when it writes the column.
+
+  .. deprecated:: 1.1.0
+     ``<property>-norm-sem`` will be removed in 2.0.0; use
+     ``<property>-norm-err``.
 - Progress is logged at INFO level; no warning is raised for a renamed
   artifact, because every output name is declared.
 - Complexities are stated in ``n_files`` (the files of one property),
@@ -154,6 +164,14 @@ References
   molecular-dynamics simulation", J. Chem. Phys. 92, 5057 (1990), for the
   FENE bond and its maximum extension :math:`R_0 = 1.5\\,\\sigma`.
   https://doi.org/10.1063/1.458541
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 2.5.5.2,
+  "Formulas for functions of two variables", the row :math:`Y = \\bar X /
+  \\bar Z`, for the delta-method error of a ratio of means.
+  https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
+- P. Young, "Everything you wanted to know about Data Analysis and Fitting
+  but were afraid to ask", arXiv:1210.3781v3 (2014), section II.2.2,
+  eqs. (39), (42), (47), and (52), for the jackknife error of a function of
+  means. https://arxiv.org/abs/1210.3781
 
 Examples
 ========
@@ -254,6 +272,10 @@ _ENS_TYPES: Mapping[str, Literal['dataframe', 'ndarray', 'bin_edge']] = {
 #: The reference bin of a per-whole normalization; see :class:`Derived`.
 ProfileNormalizerT = Literal['first', 'last', 'max']
 
+#: The estimator of the error of a normalized ensemble mean; see
+#: :class:`Derived`.
+NormErrorT = Literal['delta', 'jackknife']
+
 #: The wholes of one property as loaded from its files, by whole name.
 ArrayWholes = dict[str, np.ndarray]
 #: The wholes a hook may return, by whole name.
@@ -333,35 +355,110 @@ class Derived:
         The bin edges of each whole, for a ``'vector'`` histogram, so its
         ensembles carry a ``bin_center`` column.
     normalizer : {'first', 'last', 'max'}, optional
-        For a ``'vector'`` profile, the reference bin of a per-whole
-        normalization: the first bin, the last bin, or the bin where the
-        ensemble average is largest. Each whole is divided by its own value
-        in that bin, and the standard error over the wholes of these
-        separately normalized profiles is written beside the ensemble
-        average as ``<name>-norm-sem``; it is not generally an uncertainty
-        estimate for the normalized ensemble mean. The ensemble average
-        itself is not normalized;
+        For a ``'vector'`` profile, the reference bin :math:`r` of the
+        normalized ensemble mean: the first bin, the last bin, or the bin
+        where the ensemble average is largest. Two columns are written
+        beside the ensemble average: ``<name>-norm-err``, the error of the
+        ensemble mean divided by its own value in bin :math:`r`, by the
+        `norm_error` estimator; and ``<name>-norm-sem``, the standard error
+        over the wholes of each whole divided by its own value in bin
+        :math:`r`. The ensemble average itself is not normalized;
         :func:`polyphys.analyze.sumrule.space_profiles` does that and
-        carries the column through.
+        carries the columns through.
+
+        .. deprecated:: 1.1.0
+           ``<name>-norm-sem`` will be removed in 2.0.0; use
+           ``<name>-norm-err``.
+    norm_error : {'delta', 'jackknife'}, default 'delta'
+        The estimator of ``<name>-norm-err``; see the Notes. Used only with
+        a `normalizer`.
+    fold : bool, default False
+        Fold each whole about the middle of its bins before the error is
+        taken, for a longitudinal ``z`` profile that
+        :func:`~polyphys.analyze.sumrule.normalize_z` folds; needs a
+        `normalizer`.
 
     Raises
     ------
     ValueError
         If `whole_type` is unknown, if `edges` or `normalizer` is given for
-        a whole type other than ``'vector'``, or if `normalizer` is not one
-        of its three values.
+        a whole type other than ``'vector'``, if `normalizer` is not one
+        of its three values, if `norm_error` is not ``'delta'`` or
+        ``'jackknife'``, or if `fold` is True without a `normalizer`.
 
     Notes
     -----
-    The wholes of an ensemble are independent runs, so their spread is a
-    valid error of any function of the profile, the normalized one
-    included, with no covariance between a bin and its normalizer to track.
-    The ensemble picks the bin so that every whole is normalized at the
-    same place: a per-whole ``'max'`` would bias each ratio towards one
-    before the spread is taken. The error is zero in the reference bin by
-    construction. The scale of a profile, such as the ``1 / a`` or ``a^2``
-    of the sum rule, cancels in the ratio, so the column holds for the
-    scaled profile too.
+    Let :math:`x_{kb}` be whole :math:`k` in bin :math:`b`,
+    :math:`k = 1, \\dots, n`, with :math:`n` the number of wholes of the
+    ensemble; :math:`m_b = \\frac{1}{n} \\sum_k x_{kb}` the ensemble mean;
+    and :math:`R_b = m_b / m_r` the normalized ensemble mean, the
+    ``<name>-norm`` that :func:`~polyphys.analyze.sumrule.space_profiles`
+    writes. :math:`R_b` is a ratio of two means over the same wholes,
+    which are correlated, so its error is not ``-sem`` divided by a
+    constant. The two estimators of ``<name>-norm-err`` are:
+
+    - ``'delta'``, the first-order delta method, the ratio row of the
+      NIST/SEMATECH e-Handbook, section 2.5.5.2:
+
+      .. math::
+
+          \\sigma_{R_b} = \\frac{1}{|m_r|} \\sqrt{\\frac{\\sum_k
+          (x_{kb} - R_b x_{kr})^2}{n (n - 1)}};
+
+    - ``'jackknife'``, over the wholes (Young, eqs. (39), (42), (47), and
+      (52)): with :math:`R_{(k)b}` the ratio of the means without whole
+      :math:`k`, each mean built from the total as
+      :math:`(n m_b - x_{kb}) / (n - 1)`, and :math:`\\bar R_b` their mean
+      over :math:`k`,
+
+      .. math::
+
+          \\sigma_{R_b} = \\sqrt{\\frac{n - 1}{n} \\sum_k
+          (R_{(k)b} - \\bar R_b)^2}.
+
+    The two agree to first order in the spread of the wholes (Young,
+    eqs. (37) and (51)); at :math:`n = 2` the jackknife equals
+    ``<name>-norm-sem``. Both are exactly zero in the reference bin of an
+    unfolded profile, and both are unchanged when every whole is multiplied
+    by one constant, so the column holds for the scaled profile of the sum
+    rule, such as its :math:`1 / a` or :math:`a^2`. The delta method is
+    first order: it holds when :math:`m_r` is well determined relative to
+    its error, and the bias of :math:`R_b` itself is of order
+    :math:`1 / n` (Young, eq. (34)). With one whole the error is NaN, as
+    the organizer's ``-sem`` is. A zero :math:`m_r`, or for the jackknife
+    a zero mean without one whole in bin :math:`r`, gives NaN in every bin
+    with a :class:`UserWarning` naming the ensemble.
+
+    With `fold`, each whole is folded first by the mirror-bin rule of
+    :func:`~polyphys.analyze.sumrule.normalize_z`, bin :math:`b` averaged
+    with bin :math:`n_\\mathrm{bins} - 1 - b` and an odd center bin kept as
+    it is; the estimator takes the folded wholes over the unfolded
+    reference values :math:`x_{kr}`, as ``normalize_z`` normalizes before
+    it folds, and the result is written into both mirror rows, so the fold
+    in :func:`~polyphys.analyze.sumrule.space_profiles` returns it
+    unchanged. A folded ``<name>-norm-err`` is the error of the folded
+    curve; it is not generally zero in the reference bin.
+
+    The wholes of an ensemble are independent runs, so the spread over the
+    wholes of a function of each whole, such as each whole over its own
+    reference value, is a valid error of the mean of that function, which
+    is what ``<name>-norm-sem`` is. It is not the error of the function of
+    the means, :math:`R_b`; the two agree to first order only when
+    :math:`x_{kr}` varies little between the wholes. The ensemble picks
+    the bin :math:`r` once from the ensemble mean, so every whole is
+    divided at the same place, and both estimators condition on that
+    choice. Time and space are
+    :math:`O(n_\\mathrm{bins}\\, n_\\mathrm{wholes})` per ensemble for
+    each estimator.
+
+    References
+    ----------
+    - NIST/SEMATECH e-Handbook of Statistical Methods, section 2.5.5.2,
+      "Formulas for functions of two variables".
+      https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
+    - P. Young, "Everything you wanted to know about Data Analysis and
+      Fitting but were afraid to ask", arXiv:1210.3781v3 (2014), section
+      II.2. https://arxiv.org/abs/1210.3781
 
     Examples
     --------
@@ -370,9 +467,19 @@ class Derived:
     >>> out.name, out.whole_type
     ('gyrMon', 'vector')
 
+    A density profile normalized by its first bin, with the jackknife
+    error:
+
+    >>> out = Derived('rRhoCrd', {'w1': np.array([1.0, 1.0])}, 'vector',
+    ...               normalizer='first', norm_error='jackknife')
+    >>> out.normalizer, out.norm_error, out.fold
+    ('first', 'jackknife', False)
+
     .. versionadded:: 0.6.0
     .. versionchanged:: 0.7.0
        Added `normalizer`.
+    .. versionchanged:: 1.1.0
+       Added `norm_error` and `fold`, and the ``<name>-norm-err`` column.
     """
 
     name: str
@@ -380,6 +487,8 @@ class Derived:
     whole_type: WholeTypeT
     edges: Edges | None = None
     normalizer: ProfileNormalizerT | None = None
+    norm_error: NormErrorT = 'delta'
+    fold: bool = False
 
     def __post_init__(self) -> None:
         _check_whole_type(self.whole_type)
@@ -399,6 +508,11 @@ class Derived:
                     f"'{self.name}': normalizer must be 'first', 'last', or "
                     f"'max', not {self.normalizer!r}."
                 )
+        _check_norm_error(self.norm_error)
+        if self.fold and self.normalizer is None:
+            raise ValueError(
+                f"'{self.name}': fold is only valid with a normalizer."
+            )
 
 
 @dataclass(frozen=True)
@@ -583,12 +697,19 @@ class LocalDensities:
     with the species' diameter read from the attribute the study's
     :attr:`~polyphys.spec.ProjectSpec.species_sizes` names.
 
+    Attributes
+    ----------
+    norm_error : {'delta', 'jackknife'}, default 'delta'
+        The estimator of the profiles' ``<property>-norm-err``: the delta
+        method or the jackknife over the wholes; see :class:`Derived`.
+
     Raises
     ------
     ValueError
-        When called: if the property is not a :func:`~polyphys.spec.histogram`,
-        if the context has no kernel, no spec, or no edges, or if the species
-        is not in the spec's `species_sizes`.
+        If `norm_error` is not ``'delta'`` or ``'jackknife'``. When called:
+        if the property is not a :func:`~polyphys.spec.histogram`, if the
+        context has no kernel, no spec, or no edges, or if the species is
+        not in the spec's `species_sizes`.
 
     Notes
     -----
@@ -596,9 +717,13 @@ class LocalDensities:
     the same ``bin_center`` column. The two profiles get the normalizer of
     :data:`~polyphys.analyze.sumrule.PROFILE_NORMALIZERS` for the parser's
     geometry and the histogram's direction, when the pair has one, so their
-    ensemble averages carry ``<property>-norm-sem``, the SEM across
-    profiles normalized separately for each whole (see :class:`Derived`).
-    Time is one kernel call per whole.
+    ensemble averages carry ``<property>-norm-err``, the error of the
+    normalized ensemble mean by the `norm_error` estimator, and the
+    deprecated ``<property>-norm-sem``, the SEM across profiles normalized
+    separately for each whole (see :class:`Derived`). A ``z`` profile is
+    folded whole by whole before its error is taken, so its
+    ``-norm-err`` is the error of the folded curve. Time is one kernel call
+    per whole.
 
     Examples
     --------
@@ -626,13 +751,22 @@ class LocalDensities:
     ['rHistCrd', 'rRhoCrd', 'rPhiCrd']
     >>> outputs[2].wholes[whole]
     array([1., 1.])
-    >>> outputs[2].normalizer
-    'first'
+    >>> outputs[2].normalizer, outputs[2].norm_error
+    ('first', 'delta')
+    >>> LocalDensities(norm_error='jackknife').norm_error
+    'jackknife'
 
     .. versionadded:: 0.6.0
     .. versionchanged:: 0.7.0
        The profiles carry the sum rule's default normalizer.
+    .. versionchanged:: 1.1.0
+       Added `norm_error`; a ``z`` profile is folded for its error.
     """
+
+    norm_error: NormErrorT = 'delta'
+
+    def __post_init__(self) -> None:
+        _check_norm_error(self.norm_error)
 
     @staticmethod
     def _direction(prop: _spec.PropertySpec) -> str:
@@ -693,6 +827,7 @@ class LocalDensities:
         default = PROFILE_NORMALIZERS.get(
             (context.spec.parser._geometry, cast(DirectionT, direction)))
         normalizer = default if isinstance(default, str) else None
+        fold = direction == 'z' and normalizer is not None
         rhos: dict[str, np.ndarray] = {}
         phis: dict[str, np.ndarray] = {}
         for whole_name, counts in wholes.items():
@@ -706,9 +841,9 @@ class LocalDensities:
         return (
             Derived(prop.prop, wholes, 'vector', context.edges),
             Derived(f'{direction}Rho{prop.species}', rhos, 'vector',
-                    context.edges, normalizer),
+                    context.edges, normalizer, self.norm_error, fold),
             Derived(f'{direction}Phi{prop.species}', phis, 'vector',
-                    context.edges, normalizer),
+                    context.edges, normalizer, self.norm_error, fold),
         )
 
 
@@ -1142,6 +1277,15 @@ def reduce_space(
         an output name the table already produced; as the organizer and the
         hooks raise.
 
+    Warns
+    -----
+    DeprecationWarning
+        Once per call, when an output carries a normalizer, so that its
+        ensemble average carries ``<property>-norm-sem``, which will be
+        removed in 2.0.0 in favor of ``<property>-norm-err``.
+    UserWarning
+        When an ensemble's reference value is zero; see :class:`Derived`.
+
     Notes
     -----
     For each property in turn: its files are selected by their last name
@@ -1191,7 +1335,9 @@ def reduce_space(
 
     .. versionadded:: 0.6.0
     .. versionchanged:: 1.1.0
-       With `save`, each stage directory gets its provenance record.
+       With `save`, each stage directory gets its provenance record. A
+       normalized profile also carries ``<property>-norm-err``; writing
+       ``<property>-norm-sem`` warns with :exc:`DeprecationWarning`.
     """
     parser = spec.parser
     group = table.group
@@ -1232,6 +1378,7 @@ def reduce_space(
                       save_to=(whole_dir, ens_dir, ens_avg_dir))
 
     results: dict[str, dict[str, np.ndarray | pd.DataFrame]] = {}
+    warned_norm_sem = False
     for prop in table.properties:
         logger.info("Reducing property '%s'.", prop.prop)
         wholes = _load_wholes(prop.prop, prop.relation, observations, parser,
@@ -1261,6 +1408,15 @@ def reduce_space(
                         organizer.create_fullname(whole_name, group,
                                                   output.name),
                         data, whole_dir)
+            if output.normalizer is not None and not warned_norm_sem:
+                warnings.warn(
+                    "The '<property>-norm-sem' column of a normalized "
+                    "profile is deprecated since 1.1.0 and will be removed "
+                    "in 2.0.0; use '<property>-norm-err', the error of "
+                    "'<property>-norm'.",
+                    DeprecationWarning, stacklevel=2,
+                )
+                warned_norm_sem = True
             results[output.name] = _reduce_output(
                 output, parser, group, ens_dir, ens_avg_dir)
     return results
@@ -2004,8 +2160,8 @@ def _reduce_output(
             save_to=ens_avg_dir,
         )
         return dict(averages)
-    # The normalized spread needs the wholes and the average together, so
-    # the column is added before the average is saved.
+    # The normalized errors need the wholes and the average together, so
+    # the columns are added before the average is saved.
     averages = organizer.ensemble_avg(
         output.name, ensembles, group, _ENS_TYPES[output.whole_type])
     normalized: dict[str, np.ndarray | pd.DataFrame] = {}
@@ -2014,6 +2170,9 @@ def _reduce_output(
         frame = cast(pd.DataFrame, average)
         frame[f'{output.name}-norm-sem'] = _normalized_sem(
             output.name, ensemble, frame, output.normalizer, ens_name)
+        frame[f'{output.name}-norm-err'] = _normalized_error(
+            output.name, ensemble, frame, output.normalizer,
+            output.norm_error, output.fold, ens_name)
         normalized[ens_name] = frame
         if ens_avg_dir is not None:
             organizer.save_artifact(
@@ -2039,14 +2198,8 @@ def _normalized_sem(
     gives NaN in every bin. Time and space are
     :math:`O(n_\\mathrm{bins} n_\\mathrm{wholes})`.
     """
-    wholes = ensemble.drop(columns='bin_center', errors='ignore')
-    values = wholes.to_numpy(dtype=np.float64)
-    if normalizer == 'first':
-        index = 0
-    elif normalizer == 'last':
-        index = len(values) - 1
-    else:
-        index = int(np.argmax(average[f'{prop}-mean'].to_numpy()))
+    values = _whole_values(ensemble)
+    index = _reference_bin(prop, values, average, normalizer)
     references = values[index]
     if np.any(references == 0):
         warnings.warn(
@@ -2057,6 +2210,116 @@ def _normalized_sem(
         return np.full(len(values), np.nan)
     normalized = pd.DataFrame(values / references)
     return normalized.sem(axis=1, ddof=1).to_numpy()
+
+
+def _whole_values(ensemble: pd.DataFrame) -> FloatArray:
+    """
+    The wholes of a vector ensemble, one column per whole after
+    ``bin_center``, as a float array of shape ``(n_bins, n_wholes)``.
+    """
+    wholes = ensemble.drop(columns='bin_center', errors='ignore')
+    return wholes.to_numpy(dtype=np.float64)
+
+
+def _reference_bin(
+    prop: str,
+    values: FloatArray,
+    average: pd.DataFrame,
+    normalizer: ProfileNormalizerT,
+) -> int:
+    """
+    The reference bin of a normalized profile: bin 0 for ``'first'``, the
+    last bin of `values`, shape ``(n_bins, n_wholes)``, for ``'last'``, and
+    the first bin where ``<prop>-mean`` of `average` is largest for
+    ``'max'``, whose mean is the maximum that
+    :func:`~polyphys.analyze.sumrule.normalize_r` divides by.
+    """
+    if normalizer == 'first':
+        return 0
+    if normalizer == 'last':
+        return len(values) - 1
+    return int(np.argmax(average[f'{prop}-mean'].to_numpy()))
+
+
+def _normalized_error(
+    prop: str,
+    ensemble: pd.DataFrame,
+    average: pd.DataFrame,
+    normalizer: ProfileNormalizerT,
+    method: NormErrorT,
+    fold: bool,
+    ens_name: str,
+) -> FloatArray:
+    """
+    The error of the normalized ensemble mean :math:`R_b = m_b / m_r` of
+    `ensemble` (one column per whole after ``bin_center``), by the delta
+    method or the jackknife over the wholes, as :class:`Derived` defines
+    them, with :math:`x_{kb}` whole :math:`k` in bin :math:`b`,
+    :math:`m_b` the mean over the :math:`n` wholes, and :math:`r` the bin
+    of :func:`_reference_bin`.
+
+    With `fold`, each whole is first averaged with its mirror image,
+    :math:`(x_{kb} + x_{k, n_\\mathrm{bins} - 1 - b}) / 2`, which keeps an
+    odd center bin and gives both mirror rows the same value, so the
+    error is written into both; the reference values stay unfolded. NaN
+    in every bin for one whole; NaN with a ``UserWarning`` naming the
+    ensemble for a zero :math:`m_r` or, for the jackknife, a zero
+    leave-one-out mean in bin :math:`r`. Time and space are
+    :math:`O(n_\\mathrm{bins} n_\\mathrm{wholes})`.
+    """
+    values = _whole_values(ensemble)
+    n_bins, n_wholes = values.shape
+    index = _reference_bin(prop, values, average, normalizer)
+    references = values[index]
+    # Folding before the error keeps the covariance of the mirror bins,
+    # which averaging their errors afterwards would drop.
+    numerators = 0.5 * (values + values[::-1]) if fold else values
+    nan = np.full(n_bins, np.nan)
+    reference_mean = references.mean()
+    if reference_mean == 0:
+        warnings.warn(
+            f"'{prop}': the mean of ensemble '{ens_name}' is zero in its "
+            f"reference bin {index}; its '{prop}-norm-err' is NaN.",
+            UserWarning,
+        )
+        return nan
+    if n_wholes < 2:
+        return nan
+    if method == 'delta':
+        # NIST/SEMATECH e-Handbook 2.5.5.2, the row Y = X / Z, with the
+        # sample variances and covariance over the wholes collected into
+        # one sum of squared residuals.
+        ratios = numerators.mean(axis=1) / reference_mean
+        residuals = numerators - ratios[:, np.newaxis] * references
+        spread = np.sqrt(np.sum(residuals ** 2, axis=1)
+                         / (n_wholes * (n_wholes - 1)))
+        return cast(FloatArray, spread / abs(reference_mean))
+    # Young, arXiv:1210.3781v3, eqs. (39), (42), (47), and (52): every
+    # leave-one-out mean from the total, (n m - x_k) / (n - 1).
+    left_out = ((numerators.sum(axis=1)[:, np.newaxis] - numerators)
+                / (n_wholes - 1))
+    left_out_references = (references.sum() - references) / (n_wholes - 1)
+    if np.any(left_out_references == 0):
+        warnings.warn(
+            f"'{prop}': a leave-one-out mean of ensemble '{ens_name}' is "
+            f"zero in its reference bin {index}; its '{prop}-norm-err' is "
+            "NaN.",
+            UserWarning,
+        )
+        return nan
+    jackknife = left_out / left_out_references
+    deviations = jackknife - jackknife.mean(axis=1, keepdims=True)
+    return cast(FloatArray, np.sqrt(
+        (n_wholes - 1) / n_wholes * np.sum(deviations ** 2, axis=1)))
+
+
+def _check_norm_error(norm_error: str) -> None:
+    """Raise ``ValueError`` unless `norm_error` is an estimator name."""
+    if norm_error not in ('delta', 'jackknife'):
+        raise ValueError(
+            f"norm_error must be 'delta' or 'jackknife', not "
+            f"{norm_error!r}."
+        )
 
 
 def _frame_ensembles(

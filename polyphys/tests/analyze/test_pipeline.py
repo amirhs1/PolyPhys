@@ -15,12 +15,19 @@ reduce the output of a probe run in the test: ``ChainSize`` on chains
 written by ``make_chain_files``, which skip without MDAnalysis and take
 their expected names from the parser and their expected means from the
 probe's own results. A stage's provenance record is compared with
-``polyphys.__version__``, the version it is defined to hold.
+``polyphys.__version__``, the version it is defined to hold. The error of a
+normalized profile, ``-norm-err``, is checked against hand arithmetic from
+the NIST/SEMATECH e-Handbook, section 2.5.5.2, the NIST ratio row computed
+in its own form, an explicit leave-one-out loop for the jackknife (Young,
+arXiv:1210.3781v3, eq. (52)), and properties: zero in the reference bin,
+invariance under a constant factor, and agreement of the two estimators
+when the reference bin varies little.
 """
 import dataclasses
 import json
 import logging
 import re
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -613,6 +620,8 @@ def test_autocorrelation_passes_series_through_and_adds_acf(probe_dir,
             / f"{ens_name}-bug-gyrTMon-acf-ensAvg.csv").exists()
 
 
+@pytest.mark.filterwarnings(
+    "ignore:The '<property>-norm-sem' column:DeprecationWarning")
 def test_local_densities_calls_the_kernel_once_per_whole(probe_dir, cyl_spec,
                                                          write_tree,
                                                          write_edges):
@@ -744,6 +753,8 @@ def write_density_wholes(probe_dir):
     return _write
 
 
+@pytest.mark.filterwarnings(
+    "ignore:The '<property>-norm-sem' column:DeprecationWarning")
 @pytest.mark.parametrize("direction, counts_1, counts_2, expected", [
     # 'first': the wholes 2 x [1, 2, 4] and 2 x [2, 2, 2], each over its
     # own bin 0, are [1, 2, 4] and [1, 1, 1]; the sem of two values with
@@ -779,6 +790,8 @@ def test_density_profile_error_is_the_spread_over_wholes_of_the_ratio(
         iter(result[f"{direction}HistCrd"].values())).columns
 
 
+@pytest.mark.filterwarnings(
+    "ignore:The '<property>-norm-sem' column:DeprecationWarning")
 def test_density_profile_error_is_scale_free(probe_dir, cyl_spec,
                                              write_density_wholes):
     """Property: the number density and the volume fraction, which differ
@@ -797,6 +810,8 @@ def test_density_profile_error_is_scale_free(probe_dir, cyl_spec,
                     rtol=1e-14, atol=0)
 
 
+@pytest.mark.filterwarnings(
+    "ignore:The '<property>-norm-sem' column:DeprecationWarning")
 def test_density_profile_error_is_nan_and_warns_on_a_zero_reference(
     probe_dir, cyl_spec, write_density_wholes
 ):
@@ -814,11 +829,13 @@ def test_density_profile_error_is_nan_and_warns_on_a_zero_reference(
     assert rho["rRhoCrd-norm-sem"].isna().all()
 
 
+@pytest.mark.filterwarnings(
+    "ignore:The '<property>-norm-sem' column:DeprecationWarning")
 def test_density_profile_error_is_saved_in_the_ensavg_csv(
     probe_dir, cyl_spec, write_density_wholes
 ):
-    """The ``-norm-sem`` column is in the ensAvg file the pipeline writes,
-    after the organizer's three statistics."""
+    """The ``-norm-sem`` and ``-norm-err`` columns are in the ensAvg file
+    the pipeline writes, after the organizer's three statistics."""
     write_density_wholes("r", [1.0, 2.0, 4.0], [2.0, 2.0, 2.0])
     table = AnalysisTable("all", "whole", False, (
         histogram("r", "Crd", post_hook=LocalDensities()),))
@@ -831,11 +848,18 @@ def test_density_profile_error_is_saved_in_the_ensavg_csv(
     saved = pd.read_csv(path)
     assert list(saved.columns) == ["bin_center", "rRhoCrd-mean",
                                    "rRhoCrd-var", "rRhoCrd-sem",
-                                   "rRhoCrd-norm-sem"]
+                                   "rRhoCrd-norm-sem", "rRhoCrd-norm-err"]
     assert_allclose(saved["rRhoCrd-norm-sem"], [0.0, 0.5, 1.5], rtol=1e-15,
                     atol=0)
+    # The delta method by hand, NIST/SEMATECH 2.5.5.2: m_r = 1.5, and
+    # sqrt(sum_k (x_kb - R_b x_kr)^2 / 2) / 1.5 is 0, (2/3) / 1.5, and
+    # 2 / 1.5; rtol covers the float64 round-off of the CSV round trip.
+    assert_allclose(saved["rRhoCrd-norm-err"], [0.0, 4.0 / 9.0, 4.0 / 3.0],
+                    rtol=1e-14, atol=0)
 
 
+@pytest.mark.filterwarnings(
+    "ignore:The '<property>-norm-sem' column:DeprecationWarning")
 def test_density_profile_error_takes_the_last_bin_as_reference(
     probe_dir, cyl_spec, write_density_wholes
 ):
@@ -860,6 +884,322 @@ def test_density_profile_error_takes_the_last_bin_as_reference(
     # ratios and differences of small dyadic floats.
     assert_allclose(hist["rHistCrd-norm-sem"], [1.5, 0.5, 0.0], rtol=1e-15,
                     atol=0)
+
+
+# The error of the normalized ensemble mean, <prop>-norm-err
+
+
+@pytest.fixture
+def reduce_profile(probe_dir, cyl_spec):
+    """Factory: write the given wholes, each a list of bin values, as the
+    histogram wholes of one ChainCyl state point (group 'all', bins
+    symmetric about zero), reduce them through a hook that returns them
+    with the given normalizer, estimator, and fold, and return the
+    ensemble average. The deprecation of ``-norm-sem`` is ignored here; a
+    test of its own checks it."""
+    stem = "N20r5.5lz25.0ac1.0nc100dt0.005bdump1000adump5000"
+
+    def _reduce(wholes, normalizer, norm_error="delta", fold=False):
+        n_bins = len(wholes[0])
+        edges = np.arange(n_bins + 1.0) - n_bins / 2.0
+        for k, counts in enumerate(wholes, start=1):
+            np.save(probe_dir / f"{stem}ens{k}-all-rHistCrd.npy",
+                    np.asarray(counts, dtype=float))
+            np.save(probe_dir / f"{stem}ens{k}-all-rEdgeCrd.npy", edges)
+
+        def hook(loaded, context):
+            return (Derived(context.prop.prop, loaded, "vector",
+                            context.edges, normalizer, norm_error, fold),)
+
+        table = AnalysisTable("all", "whole", False, (
+            histogram("r", "Crd", post_hook=hook),))
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", "The '<property>-norm-sem' column",
+                DeprecationWarning)
+            result = reduce_space(probe_dir, cyl_spec, table, hierarchy="*",
+                                  save=False)
+        (average,) = result["rHistCrd"].values()
+        return average
+
+    return _reduce
+
+
+@pytest.fixture
+def three_wholes():
+    """Three wholes of three bins, rows as wholes, whose ensemble mean
+    ``[2, 5, 5/3]`` peaks in bin 1."""
+    return np.array([[1.0, 5.0, 2.0], [2.0, 6.0, 1.0], [3.0, 4.0, 2.0]])
+
+
+@pytest.mark.parametrize("norm_error, expected", [
+    # Delta, NIST/SEMATECH 2.5.5.2 by hand: m = [2, 1], R_1 = 1/2, and
+    # sqrt(((1 - 1/2)^2 + (1 - 3/2)^2) / 2) / 2 = 1/4.
+    pytest.param("delta", [0.0, 0.25], id="delta"),
+    # Jackknife by hand: the ratios without each whole are [1, 1/3] and
+    # [1, 1], so sqrt(1/2 * 2 * (1/3)^2) = 1/3.
+    pytest.param("jackknife", [0.0, 1.0 / 3.0], id="jackknife"),
+])
+def test_norm_err_of_two_wholes_matches_hand_arithmetic(reduce_profile,
+                                                        norm_error, expected):
+    """On wholes ``[1, 1]`` and ``[3, 1]`` normalized by bin 0, the error of
+    ``-norm = [1, 1/2]`` is ``[0, 1/4]`` by the delta method and
+    ``[0, 1/3]`` by the jackknife."""
+    average = reduce_profile([[1.0, 1.0], [3.0, 1.0]], "first", norm_error)
+
+    # float64 round-off of a few operations on small dyadic values
+    assert_allclose(average["rHistCrd-norm-err"], expected, rtol=1e-15,
+                    atol=0)
+
+
+def test_norm_err_jackknife_of_two_wholes_equals_norm_sem(reduce_profile):
+    """At two wholes the jackknife over the wholes equals the SEM of the
+    per-whole ratios, an algebraic identity of the two-point case."""
+    average = reduce_profile([[1.0, 1.0], [3.0, 1.0]], "first", "jackknife")
+
+    # float64 round-off of two different evaluation orders
+    assert_allclose(average["rHistCrd-norm-err"],
+                    average["rHistCrd-norm-sem"], rtol=1e-15, atol=1e-16)
+
+
+def test_norm_err_delta_matches_the_nist_ratio_row(reduce_profile,
+                                                   three_wholes):
+    """The delta-method error equals the NIST/SEMATECH 2.5.5.2 row for
+    ``Y = X/Z`` in its own form, from the sample variances and covariance
+    of the bin and the reference bin over the wholes."""
+    average = reduce_profile(three_wholes, "first", "delta")
+
+    values = three_wholes.T          # (n_bins, n_wholes)
+    n_wholes = values.shape[1]
+    means = values.mean(axis=1)
+    variances = values.var(axis=1, ddof=1)
+    covariances = np.cov(values, ddof=1)[:, 0]
+    x_bar, z_bar = means, means[0]
+    expected = (x_bar / z_bar / np.sqrt(n_wholes) * np.sqrt(
+        variances / x_bar ** 2 + variances[0] / z_bar ** 2
+        - 2.0 * covariances / (x_bar * z_bar)))
+    # Bins 1 and 2 only: in bin 0 the NIST form cancels to zero under a
+    # square root, where round-off can turn negative. rtol: float64
+    # round-off of the two evaluation orders.
+    assert_allclose(average["rHistCrd-norm-err"][1:], expected[1:],
+                    rtol=1e-12, atol=0)
+
+
+def test_norm_err_jackknife_matches_a_leave_one_out_loop(reduce_profile,
+                                                         three_wholes):
+    """The jackknife error equals Young's eq. (52) evaluated on ratios of
+    means recomputed with each whole removed in turn."""
+    average = reduce_profile(three_wholes, "first", "jackknife")
+
+    n_wholes = len(three_wholes)
+    estimates = np.array([
+        np.delete(three_wholes, k, axis=0).mean(axis=0)
+        / np.delete(three_wholes, k, axis=0).mean(axis=0)[0]
+        for k in range(n_wholes)
+    ])
+    expected = np.sqrt((n_wholes - 1) / n_wholes * np.sum(
+        (estimates - estimates.mean(axis=0)) ** 2, axis=0))
+    # float64 round-off: the code builds each mean from the total
+    assert_allclose(average["rHistCrd-norm-err"], expected, rtol=1e-12,
+                    atol=1e-15)
+
+
+@pytest.mark.parametrize("norm_error", ["delta", "jackknife"])
+@pytest.mark.parametrize("normalizer, reference", [
+    pytest.param("first", 0, id="first"),
+    pytest.param("last", 2, id="last"),
+    pytest.param("max", 1, id="max"),
+])
+def test_norm_err_is_zero_in_the_reference_bin(reduce_profile, three_wholes,
+                                               normalizer, reference,
+                                               norm_error):
+    """Property: the normalized mean is exactly one in its reference bin, so
+    its error there is exactly zero."""
+    average = reduce_profile(three_wholes, normalizer, norm_error)
+
+    assert average["rHistCrd-norm-err"][reference] == 0.0
+
+
+@pytest.mark.parametrize("norm_error", ["delta", "jackknife"])
+def test_norm_err_is_unchanged_by_a_constant_factor(reduce_profile,
+                                                    three_wholes,
+                                                    norm_error):
+    """Property: multiplying every whole by one constant, as the sum rule's
+    scale does, leaves the error of the normalized mean unchanged."""
+    plain = reduce_profile(three_wholes, "max", norm_error)
+    scaled = reduce_profile(7.0 * three_wholes, "max", norm_error)
+
+    # float64 round-off of one multiplication per value
+    assert_allclose(scaled["rHistCrd-norm-err"], plain["rHistCrd-norm-err"],
+                    rtol=1e-14, atol=1e-16)
+
+
+def test_norm_err_delta_and_jackknife_agree_for_a_steady_reference(
+    reduce_profile
+):
+    """Property: when the reference bin varies little between the wholes,
+    the delta method and the jackknife agree to first order in that
+    spread (Young, eqs. (37) and (51))."""
+    rng = np.random.default_rng(20261130)
+    n_wholes, spread = 20, 1e-3
+    reference = 10.0 * (1.0 + spread * rng.standard_normal(n_wholes))
+    others = rng.uniform(1.0, 5.0, size=(n_wholes, 3))
+    wholes = np.column_stack([reference, others])
+
+    delta = reduce_profile(wholes, "first", "delta")
+    jackknife = reduce_profile(wholes, "first", "jackknife")
+
+    # First order in the relative spread 1e-3 of the reference bin: a
+    # relative tolerance of ten times that spread.
+    assert_allclose(jackknife["rHistCrd-norm-err"][1:],
+                    delta["rHistCrd-norm-err"][1:], rtol=1e-2, atol=0)
+
+
+@pytest.mark.parametrize("norm_error", ["delta", "jackknife"])
+def test_norm_err_folds_each_whole_before_the_error(reduce_profile,
+                                                    norm_error):
+    """With fold, mirror bins ``(2, 4)`` and ``(4, 2)`` fold to 3 in both
+    wholes, so the error is 0 in both mirror rows, where averaging the two
+    unfolded errors would give 1."""
+    average = reduce_profile([[1.0, 2.0, 4.0, 1.0], [1.0, 4.0, 2.0, 1.0]],
+                             "first", norm_error, fold=True)
+
+    # Exact: every folded whole and reference value is equal
+    assert_allclose(average["rHistCrd-norm-err"], [0.0, 0.0, 0.0, 0.0],
+                    rtol=0, atol=0)
+
+
+def test_norm_err_keeps_an_odd_center_bin_on_its_own(reduce_profile):
+    """With fold, the center bin of an odd count stays as it is, and the
+    folded error is written into both mirror rows."""
+    average = reduce_profile([[1.0, 4.0, 3.0], [3.0, 2.0, 1.0]], "first",
+                             "delta", fold=True)
+
+    # Delta by hand over the unfolded references [1, 3], m_r = 2: the
+    # folded wholes are [2, 4, 2] and [2, 2, 2]; the mirror rows give
+    # sqrt((1 + 1) / 2) / 2 = 1/2, the center sqrt((2.5^2 * 2) / 2) / 2.
+    # Exact: small dyadic values.
+    assert_allclose(average["rHistCrd-norm-err"], [0.5, 1.25, 0.5],
+                    rtol=1e-15, atol=0)
+
+
+@pytest.mark.parametrize("norm_error", ["delta", "jackknife"])
+def test_norm_err_of_one_whole_is_nan(reduce_profile, norm_error):
+    """With one whole there is no spread, so the error is NaN, as the
+    organizer's ``-sem`` is."""
+    average = reduce_profile([[2.0, 1.0, 3.0]], "first", norm_error)
+
+    assert average["rHistCrd-norm-err"].isna().all()
+    assert average["rHistCrd-sem"].isna().all()
+
+
+@pytest.mark.parametrize("norm_error", ["delta", "jackknife"])
+def test_norm_err_is_nan_and_warns_on_a_zero_reference_mean(reduce_profile,
+                                                            norm_error):
+    """A reference mean of zero gives NaN in every bin, with a warning
+    naming the ensemble."""
+    with pytest.warns(UserWarning, match="'rHistCrd-norm-sem' is NaN"), \
+            pytest.warns(UserWarning,
+                         match=r"the mean of ensemble 'N20r5\.5lz25\.0.*' is "
+                               r"zero in its reference bin 0; its "
+                               r"'rHistCrd-norm-err' is NaN"):
+        average = reduce_profile([[0.0, 1.0, 2.0], [0.0, 3.0, 1.0]],
+                                 "first", norm_error)
+
+    assert average["rHistCrd-norm-err"].isna().all()
+
+
+def test_norm_err_jackknife_is_nan_and_warns_on_a_zero_left_out_mean(
+    reduce_profile
+):
+    """For the jackknife, a reference mean of zero without one whole gives
+    NaN in every bin, with a warning naming the ensemble."""
+    with pytest.warns(UserWarning, match="'rHistCrd-norm-sem' is NaN"), \
+            pytest.warns(UserWarning,
+                         match=r"a leave-one-out mean of ensemble "
+                               r"'N20r5\.5lz25\.0.*' is zero"):
+        average = reduce_profile([[0.0, 1.0], [2.0, 1.0]], "first",
+                                 "jackknife")
+
+    assert average["rHistCrd-norm-err"].isna().all()
+
+
+def test_norm_err_is_finite_when_one_whole_is_zero_in_the_reference_bin(
+    reduce_profile
+):
+    """One whole at zero in the reference bin leaves a nonzero reference
+    mean, so the delta-method error is finite where ``-norm-sem`` is NaN."""
+    with pytest.warns(UserWarning, match="'rHistCrd-norm-sem' is NaN"):
+        average = reduce_profile([[0.0, 1.0], [2.0, 1.0], [4.0, 3.0]],
+                                 "first", "delta")
+
+    assert np.isfinite(average["rHistCrd-norm-err"]).all()
+    assert average["rHistCrd-norm-sem"].isna().all()
+
+
+def test_reduce_space_warns_once_that_norm_sem_is_deprecated(
+    probe_dir, cyl_spec, write_density_wholes
+):
+    """A call that writes ``-norm-sem`` for several profiles warns once
+    with ``DeprecationWarning``, naming ``-norm-err`` and 2.0.0."""
+    write_density_wholes("r", [1.0, 2.0, 4.0], [2.0, 2.0, 2.0])
+    write_density_wholes("z", [1.0, 2.0, 4.0], [2.0, 2.0, 2.0])
+    table = AnalysisTable("all", "whole", False, (
+        histogram("r", "Crd", post_hook=LocalDensities()),
+        histogram("z", "Crd", post_hook=LocalDensities())))
+
+    with pytest.warns(DeprecationWarning,
+                      match=r"'<property>-norm-sem' .* removed in 2\.0\.0; "
+                            r"use '<property>-norm-err'") as record:
+        reduce_space(probe_dir, cyl_spec, table, hierarchy="*",
+                     density=RecordingKernel(), save=False)
+
+    assert sum(issubclass(w.category, DeprecationWarning)
+               for w in record) == 1
+
+
+@pytest.mark.parametrize("direction, fold", [
+    pytest.param("r", False, id="cylinder-r"),
+    pytest.param("z", True, id="cylinder-z"),
+])
+def test_local_densities_fold_a_z_profile_for_its_error(cyl_spec, direction,
+                                                        fold):
+    """The density profiles of a ``z`` histogram are folded for their
+    error, those of an ``r`` histogram are not, and both take the hook's
+    estimator."""
+    whole = ("N20r5.5lz25.0ac1.0nc100dt0.005bdump1000adump5000"
+             "ens1")
+    context = HookContext(
+        histogram(direction, "Crd"), spec=cyl_spec, group="all",
+        infos={whole: ChainCyl(whole, "whole", "all")},
+        edges={whole: np.arange(3.0)}, density=RecordingKernel())
+
+    _, rho, phi = LocalDensities(norm_error="jackknife")(
+        {whole: np.ones(2)}, context)
+
+    assert (rho.fold, phi.fold) == (fold, fold)
+    assert (rho.norm_error, phi.norm_error) == ("jackknife", "jackknife")
+
+
+@pytest.mark.parametrize("build", [
+    pytest.param(lambda: LocalDensities(norm_error="bootstrap"),
+                 id="local-densities"),
+    pytest.param(lambda: Derived("rRhoCrd", {"w": np.ones(2)}, "vector",
+                                 normalizer="first", norm_error="bootstrap"),
+                 id="derived"),
+])
+def test_norm_error_rejects_an_unknown_estimator(build):
+    """The estimator of ``-norm-err`` is ``'delta'`` or ``'jackknife'``."""
+    with pytest.raises(ValueError, match="norm_error must be 'delta' or "
+                                         "'jackknife', not 'bootstrap'"):
+        build()
+
+
+def test_derived_rejects_a_fold_without_a_normalizer():
+    """Folding applies to the error of a normalized profile only."""
+    with pytest.raises(ValueError, match="fold is only valid with a "
+                                         "normalizer"):
+        Derived("zRhoCrd", {"w": np.ones(2)}, "vector", fold=True)
 
 
 # The foci pair distances
@@ -1306,6 +1646,8 @@ def test_reduce_space_reduces_stamps_without_a_version_column(
 # End to end
 
 
+@pytest.mark.filterwarnings(
+    "ignore:The '<property>-norm-sem' column:DeprecationWarning")
 def test_segment_tree_end_to_end(probe_dir, cyl_spec, write_tree,
                                  write_edges):
     """One segment-lineage run of a time series with its autocorrelation, a
