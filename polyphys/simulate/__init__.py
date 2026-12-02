@@ -12,11 +12,13 @@ from polyphys.simulate import build
 from polyphys.simulate.build import (
     ConformationError,
     ConformationReport,
+    blob_axial_extent,
     chain_angles,
     chain_bonds,
     chain_data,
     check_conformation,
     helix,
+    period_from_spans,
     plectoneme_ring,
     resample_curve,
 )
@@ -44,5 +46,5 @@ __all__ = [
     "BrokenDataError", "DataFile", "read_data", "with_frame", "write_data",
     "ConformationError", "ConformationReport", "chain_angles", "chain_bonds",
     "chain_data", "check_conformation", "helix", "plectoneme_ring",
-    "resample_curve",
+    "resample_curve", "blob_axial_extent", "period_from_spans",
 ]

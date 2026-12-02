@@ -25,6 +25,10 @@ or ring chain, and :func:`chain_data` wraps positions and topology in a
 :class:`~polyphys.simulate.data.DataFile`. :func:`check_conformation` tests
 a data file against the conditions under which LAMMPS stops or warns, and
 raises :class:`ConformationError` or returns a :class:`ConformationReport`.
+:func:`period_from_spans` sizes the period of a cylinder with periodic ends
+from the chain's spans along its axis in a reference run, and
+:func:`blob_axial_extent` estimates the chain's extent along the axis when
+no reference run exists.
 
 Notation
 ========
@@ -55,6 +59,16 @@ Notation
     The diameter of a cylindrical confinement and the bead diameter;
     :math:`D - a` is the effective diameter, the diameter the bead centers
     can reach.
+:math:`l_{\\mathrm{cyl}}`
+    The period of a cylinder with periodic ends, its length along the axis.
+:math:`s`, :math:`s_q`
+    The chain's span along the cylinder's axis in one frame, and its
+    percentile :math:`q` over frames and replicates.
+:math:`k`
+    The safety factor of the period.
+:math:`R_\\parallel`, :math:`c`
+    The blob-scaling extent of the chain along the cylinder's axis, and its
+    prefactor.
 
 Physical background
 ===================
@@ -167,6 +181,29 @@ soft pair potential, :math:`A[1 + \\cos(\\pi r / 2^{1/6}\\sigma)]`, raising
 for a long confined chain; LAMMPS provides both (``pair_style soft`` with
 ``fix adapt``, and ``fix nve/limit``). Neither is part of this module.
 
+Sizing a periodic cylinder
+==========================
+
+A chain in a cylinder with periodic ends must not reach its own periodic
+image, so the period :math:`l_{\\mathrm{cyl}}` must exceed the chain's
+extent along the axis; a longer period costs crowders, whose number at a
+fixed volume fraction grows in proportion to :math:`l_{\\mathrm{cyl}}`.
+:func:`period_from_spans` takes the spans :math:`s` of a reference run,
+:func:`polyphys.analyze.measurer.fsd` along the axis in the unwrapped
+frame, and returns :math:`l_{\\mathrm{cyl}} = k\\,s_q`, by default with
+:math:`k = 3` and :math:`q = 95`. The radius of gyration and the mean span
+underestimate the extent the chain reaches in its fluctuations. A
+crowder-free reference bounds a crowded run from above, since crowders
+compress the chain, and so does a reference at a lower volume fraction.
+
+With no reference run, :func:`blob_axial_extent` gives the blob-scaling
+extent :math:`R_\\parallel = c\\,N a (a/D)^{2/3}` (Daoud and de Gennes,
+1977, Eq. 2.11), and :math:`k R_\\parallel` a first period. The scaling
+argument gives no prefactor; fits to bead-spring simulations give
+:math:`c \\approx 1.0` (Jun, Thirumalai, and Ha, 2008) and :math:`c \\approx
+1.1` (Jung, Jun, and Ha, 2009), and the estimate is uncertain for a short
+chain or a cylinder only a few beads wide.
+
 Complexity
 ==========
 
@@ -174,7 +211,9 @@ Complexity
 and a closed :func:`resample_curve` take :math:`O(N)` time and memory per
 march along the curve, and about ten marches to close the ring.
 :func:`check_conformation` takes :math:`O(N^2)` time, in row chunks, so
-its memory is :math:`O(N)` beyond the positions.
+its memory is :math:`O(N)` beyond the positions. :func:`period_from_spans`
+takes :math:`O(n)` time and memory for :math:`n` spans, and
+:func:`blob_axial_extent` :math:`O(1)`.
 
 References
 ==========
@@ -220,6 +259,20 @@ References
   (the warning and the stop) and `bond_fene.cpp, lines 192 to 195
   <https://github.com/lammps/lammps/blob/098ffdefa525cabc82272925de02e9884f58c657/src/MOLECULE/bond_fene.cpp#L192-L195>`_
   (the equilibrium distance :math:`0.97\\,\\sigma`).
+- Daoud, M. and de Gennes, P. G., "Statistics of macromolecular solutions
+  trapped in small pores", J. Phys. France 38, 85 (1977),
+  `doi:10.1051/jphys:0197700380108500
+  <https://doi.org/10.1051/jphys:0197700380108500>`_: Sec. 2.3, Eq. (2.11).
+- Jun, S., Thirumalai, D., and Ha, B.-Y., "Compression and stretching of a
+  self-avoiding chain in cylindrical nanopores", Phys. Rev. Lett. 101,
+  138101 (2008), `doi:10.1103/PhysRevLett.101.138101
+  <https://doi.org/10.1103/PhysRevLett.101.138101>`_: Eq. (1) and Fig. 2.
+- Jung, Y., Jun, S., and Ha, B.-Y., "Self-avoiding polymer trapped inside a
+  cylindrical pore: Flory free energy and unexpected dynamics", Phys. Rev.
+  E 79, 061912 (2009), `doi:10.1103/PhysRevE.79.061912
+  <https://doi.org/10.1103/PhysRevE.79.061912>`_: Ref. 33.
+- The NumPy documentation of `numpy.percentile
+  <https://numpy.org/doc/stable/reference/generated/numpy.percentile.html>`_.
 - Plimpton, S., `Pizza.py chain.py
   <https://github.com/thatgeeman/pizza/blob/master/src/chain.py>`_ (2005)
   and LAMMPS `tools/def.chain
@@ -249,11 +302,13 @@ __all__ = [
     "FENE_WARNING_FRACTION",
     "ConformationError",
     "ConformationReport",
+    "blob_axial_extent",
     "chain_angles",
     "chain_bonds",
     "chain_data",
     "check_conformation",
     "helix",
+    "period_from_spans",
     "plectoneme_ring",
     "resample_curve",
 ]
@@ -1016,6 +1071,158 @@ def check_conformation(
         min_pair=min_pair if math.isfinite(min_pair) else math.nan,
         max_radial=max_radial,
     )
+
+
+def period_from_spans(
+    spans: npt.ArrayLike, *, factor: float = 3.0, percentile: float = 95.0
+) -> float:
+    """
+    Return the period of a cylinder with periodic ends from the chain's
+    spans along its axis.
+
+    The period is :math:`l_{\\mathrm{cyl}} = k\\,s_q`, the safety factor
+    :math:`k` times the percentile :math:`s_q` of the spans :math:`s`, taken
+    over every value of `spans` together, so over all frames and replicates
+    of a reference run. The span of one frame is
+    :func:`polyphys.analyze.measurer.fsd` along the cylinder's axis, in the
+    unwrapped frame. An upper percentile, not the mean, bounds the extent
+    the chain reaches in its fluctuations; the factor keeps the chain away
+    from its own periodic image. See the module documentation, "Sizing a
+    periodic cylinder".
+
+    Parameters
+    ----------
+    spans : array_like
+        The chain's spans along the cylinder's axis, in :math:`\\sigma`, of
+        any shape, such as ``(n_frames,)`` or ``(n_replicates, n_frames)``;
+        every value is finite and non-negative.
+    factor : float, default 3.0
+        The safety factor :math:`k`, positive.
+    percentile : float, default 95.0
+        The percentile :math:`q`, in :math:`(0, 100]`, computed with
+        :func:`numpy.percentile` and its default ``'linear'`` method.
+
+    Returns
+    -------
+    float
+        The period :math:`l_{\\mathrm{cyl}}`, in :math:`\\sigma`.
+
+    Raises
+    ------
+    ValueError
+        If `spans` is empty or holds a non-finite or negative value, if
+        `factor` is not positive, or if `percentile` is outside
+        :math:`(0, 100]`.
+
+    Notes
+    -----
+    Successive frames are correlated, which widens the uncertainty of the
+    percentile but not its value; no uncertainty is reported, and the
+    safety factor is meant to cover it. Takes :math:`O(n)` time and
+    memory for :math:`n` spans.
+
+    Examples
+    --------
+    The 95th percentile of the spans 1 to 100 lies 0.05 of the way from 95
+    to 96:
+
+    >>> import numpy as np
+    >>> period_from_spans(np.arange(1, 101))
+    285.15
+    >>> period_from_spans([[2.0, 7.0], [5.0, 4.0]], factor=2.0,
+    ...                   percentile=100.0)
+    14.0
+    """
+    values = np.asarray(spans, dtype=float)
+    if values.size == 0:
+        raise ValueError("'spans' must hold at least one span")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("'spans' must be finite")
+    if np.any(values < 0.0):
+        raise ValueError("'spans' must be non-negative")
+    _check_positive("factor", factor)
+    if not (math.isfinite(percentile) and 0.0 < percentile <= 100.0):
+        raise ValueError(
+            f"'percentile' must be in (0, 100], got {percentile}")
+    return float(factor * np.percentile(values, percentile))
+
+
+def blob_axial_extent(
+    n_beads: int, bead_size: float, diameter: float, *,
+    prefactor: float = 1.0,
+) -> float:
+    """
+    Return the blob-scaling estimate of a self-avoiding chain's extent
+    along the axis of a cylinder.
+
+    The chain of :math:`N` beads of size :math:`a` in a cylinder of
+    diameter :math:`D` is a line of blobs of size :math:`D`, each holding
+    :math:`g \\simeq (D/a)^{5/3}` beads, so its extent along the axis is
+
+    .. math::
+
+        R_\\parallel = c\\,N a \\left(\\frac{a}{D}\\right)^{2/3}
+
+    (Daoud and de Gennes, 1977, Eq. 2.11), with a prefactor :math:`c` of
+    order one that the scaling argument does not give. :math:`k
+    R_\\parallel` gives a first period when no reference run exists; see
+    the module documentation, "Sizing a periodic cylinder".
+
+    Parameters
+    ----------
+    n_beads : int
+        The number of beads :math:`N`, 1 or more.
+    bead_size : float
+        The bead size :math:`a`, in :math:`\\sigma`, positive.
+    diameter : float
+        The cylinder diameter :math:`D`, in :math:`\\sigma`, larger than
+        `bead_size`. Pass the diameter the prefactor was fitted with; for
+        a cylinder whose wall is the surface the bead centers cannot
+        cross, the diameter the centers reach is :math:`D - a`.
+    prefactor : float, default 1.0
+        The prefactor :math:`c`, positive; 1 is the scaling law as Daoud
+        and de Gennes give it.
+
+    Returns
+    -------
+    float
+        The extent :math:`R_\\parallel`, in :math:`\\sigma`.
+
+    Raises
+    ------
+    ValueError
+        If `n_beads` is not an integer of 1 or more, if `bead_size` or
+        `prefactor` is not positive, or if `diameter` is not larger than
+        `bead_size`.
+
+    Notes
+    -----
+    The estimate holds for a long chain, :math:`N a (a/D)^{2/3} \\gg D`,
+    in a cylinder much wider than a bead, :math:`D \\gg a`; for a short
+    chain or a narrow cylinder the prefactor is uncertain, and the period
+    from a reference run's spans (:func:`period_from_spans`) is preferred.
+    Fits of the free energy of Jun, Thirumalai, and Ha (2008, Eq. 1) to
+    bead-spring simulations give :math:`c = (B/2A)^{1/3} \\approx 1.0`
+    from their fitted :math:`2A = 2.84` and :math:`B = 2.81` (Fig. 2), and
+    Jung, Jun, and Ha (2009, Ref. 33) give :math:`c \\approx 1.1` from
+    their simulations at :math:`N = 256`. Takes :math:`O(1)` time.
+
+    Examples
+    --------
+    >>> blob_axial_extent(1000, 1.0, 8.0)
+    250.0
+    >>> blob_axial_extent(1000, 1.0, 8.0, prefactor=1.1)
+    275.0
+    """
+    _check_count("n_beads", n_beads, 1)
+    _check_positive("bead_size", bead_size)
+    _check_positive("prefactor", prefactor)
+    if not (math.isfinite(diameter) and diameter > bead_size):
+        raise ValueError(
+            f"'diameter' must be larger than 'bead_size' ({bead_size}), "
+            f"got {diameter}")
+    return float(prefactor * n_beads * bead_size
+                 * (bead_size / diameter) ** (2.0 / 3.0))
 
 
 def _count(n: int, singular: str, plural: str) -> str:
