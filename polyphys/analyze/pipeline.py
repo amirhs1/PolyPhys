@@ -2268,49 +2268,26 @@ def _normalized_error(
     :math:`O(n_\\mathrm{bins} n_\\mathrm{wholes})`.
     """
     values = _whole_values(ensemble)
-    n_bins, n_wholes = values.shape
     index = _reference_bin(prop, values, average, normalizer)
     references = values[index]
     # Folding before the error keeps the covariance of the mirror bins,
     # which averaging their errors afterwards would drop.
     numerators = 0.5 * (values + values[::-1]) if fold else values
-    nan = np.full(n_bins, np.nan)
-    reference_mean = references.mean()
-    if reference_mean == 0:
+    errors, zero = stats._ratio_of_means_error(numerators, references, method)
+    if zero == 'mean':
         warnings.warn(
             f"'{prop}': the mean of ensemble '{ens_name}' is zero in its "
             f"reference bin {index}; its '{prop}-norm-err' is NaN.",
             UserWarning,
         )
-        return nan
-    if n_wholes < 2:
-        return nan
-    if method == 'delta':
-        # NIST/SEMATECH e-Handbook 2.5.5.2, the row Y = X / Z, with the
-        # sample variances and covariance over the wholes collected into
-        # one sum of squared residuals.
-        ratios = numerators.mean(axis=1) / reference_mean
-        residuals = numerators - ratios[:, np.newaxis] * references
-        spread = np.sqrt(np.sum(residuals ** 2, axis=1)
-                         / (n_wholes * (n_wholes - 1)))
-        return cast(FloatArray, spread / abs(reference_mean))
-    # Young, arXiv:1210.3781v3, eqs. (39), (42), (47), and (52): every
-    # leave-one-out mean from the total, (n m - x_k) / (n - 1).
-    left_out = ((numerators.sum(axis=1)[:, np.newaxis] - numerators)
-                / (n_wholes - 1))
-    left_out_references = (references.sum() - references) / (n_wholes - 1)
-    if np.any(left_out_references == 0):
+    elif zero == 'left_out':
         warnings.warn(
             f"'{prop}': a leave-one-out mean of ensemble '{ens_name}' is "
             f"zero in its reference bin {index}; its '{prop}-norm-err' is "
             "NaN.",
             UserWarning,
         )
-        return nan
-    jackknife = left_out / left_out_references
-    deviations = jackknife - jackknife.mean(axis=1, keepdims=True)
-    return cast(FloatArray, np.sqrt(
-        (n_wholes - 1) / n_wholes * np.sum(deviations ** 2, axis=1)))
+    return errors
 
 
 def _check_norm_error(norm_error: str) -> None:

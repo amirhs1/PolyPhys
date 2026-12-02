@@ -808,3 +808,75 @@ def statistical_inefficiency(
     result = block_average(x, min_blocks=min_blocks)
     level = select_plateau(result, method=method)
     return _pick_level(result.statistical_inefficiency, level)
+
+
+def _jackknife_error(
+    estimates: npt.NDArray[np.float64],
+) -> npt.NDArray[np.float64]:
+    """
+    The jackknife error of a statistic from its leave-one-out estimates.
+
+    `estimates` has shape ``(n_bins, n)``: column :math:`k` is the
+    statistic, any function of the samples' means, computed from the means
+    without sample :math:`k` of the :math:`n` independent samples (Young,
+    arXiv:1210.3781v3, eqs. (39) and (40)). The error is
+    :math:`\\sqrt{\\frac{n - 1}{n} \\sum_k (f_{(k)} - \\bar f)^2}`, with
+    :math:`\\bar f` the mean of the estimates over :math:`k` (Young,
+    eqs. (42), (47), and (52)). Time and space are
+    :math:`O(n_\\mathrm{bins}\\, n)`.
+    """
+    n_samples = estimates.shape[1]
+    deviations = estimates - estimates.mean(axis=1, keepdims=True)
+    error: npt.NDArray[np.float64] = np.sqrt(
+        (n_samples - 1) / n_samples * np.sum(deviations ** 2, axis=1))
+    return error
+
+
+def _ratio_of_means_error(
+    numerators: npt.NDArray[np.float64],
+    references: npt.NDArray[np.float64],
+    method: Literal['delta', 'jackknife'],
+) -> tuple[npt.NDArray[np.float64], Literal['mean', 'left_out'] | None]:
+    """
+    The error of a ratio of two means over the same independent samples.
+
+    With :math:`x_{kb}` the value of sample :math:`k` in bin :math:`b`
+    (`numerators`, shape ``(n_bins, n)``), :math:`z_k` its reference value
+    (`references`, shape ``(n,)``), and :math:`m_b` and :math:`m_z` their
+    means over the :math:`n` samples, the ratio is
+    :math:`R_b = m_b / m_z`. Its error is, for ``'delta'``, the first-order
+    delta method, the ratio row of the NIST/SEMATECH e-Handbook, section
+    2.5.5.2,
+    :math:`\\sqrt{\\sum_k (x_{kb} - R_b z_k)^2 / (n (n - 1))} / |m_z|`,
+    and for ``'jackknife'`` the jackknife over the samples (Young,
+    arXiv:1210.3781v3, eqs. (39), (42), (47), and (52)), with every
+    leave-one-out mean built from the total, :math:`(n m - x_k) / (n - 1)`.
+
+    Returns the error per bin and why it is NaN in every bin, if it is for
+    a zero: ``'mean'`` for a zero :math:`m_z`, ``'left_out'`` for a zero
+    leave-one-out mean of the references under ``'jackknife'``, else None.
+    With one sample the error is NaN and the reason None. Time and space
+    are :math:`O(n_\\mathrm{bins}\\, n)`.
+    """
+    n_bins, n_samples = numerators.shape
+    nan = np.full(n_bins, np.nan)
+    reference_mean = references.mean()
+    if reference_mean == 0:
+        return nan, 'mean'
+    if n_samples < 2:
+        return nan, None
+    if method == 'delta':
+        # NIST/SEMATECH e-Handbook 2.5.5.2, the row Y = X / Z, with the
+        # sample variances and covariance over the samples collected into
+        # one sum of squared residuals.
+        ratios = numerators.mean(axis=1) / reference_mean
+        residuals = numerators - ratios[:, np.newaxis] * references
+        spread: npt.NDArray[np.float64] = np.sqrt(
+            np.sum(residuals ** 2, axis=1) / (n_samples * (n_samples - 1)))
+        return spread / abs(reference_mean), None
+    left_out = ((numerators.sum(axis=1)[:, np.newaxis] - numerators)
+                / (n_samples - 1))
+    left_out_references = (references.sum() - references) / (n_samples - 1)
+    if np.any(left_out_references == 0):
+        return nan, 'left_out'
+    return _jackknife_error(left_out / left_out_references), None
