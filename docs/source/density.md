@@ -440,11 +440,53 @@ the wholes. `space_profiles` carries it through and drops it like
 `reduce_space` warns with `DeprecationWarning` once per call that writes it.
 ```
 
-`sum_rule_profiles` adds the species' `-norm-sem` columns in quadrature as
-`<prop>Sum-norm-sem`. The quadrature sum assumes that the species' errors
-are independent, although excluded volume correlates the species within a
-whole; it refers to the sum of the separately normalized species, and to
-`Sum-norm` only when the species share one normalizer value.
+The species of one whole are not independent: excluded volume puts crowders
+where the monomers are not, so a monomer excess in a bin is a crowder deficit
+there. The error of `<prop>Sum-norm` therefore comes from the species sum of
+each whole, not from the species' own errors. With the `ens` directory of the
+space, where `reduce_space` writes each profile of every whole,
+`sum_rule_profiles` adds it as `<prop>Sum-norm-err`:
+
+```python
+total = sum_rule_profiles({'Mon': monomers, 'Crd': crowders}, 'rPhi',
+                          chain.geometry, 'r', ens_database=ens_dir)
+```
+
+For each state point it reads `<ensemble_long>-<group>-<prop><species>.csv`
+of every species, scales each whole by the species' `-scaler`, adds the
+species whole by whole into `S_kb`, the sum of whole `k` in bin `b`, and
+takes the error of `m_b / N`, with `m_b` the mean of `S_kb` over the `n`
+wholes and `N` the sum's reference value:
+
+- for `'first'`, `'last'`, or `'max'`, `N = m_r` is the mean in the reference
+  bin `r`, and the error is the one above with `S_kb` for `x_kb`: the delta
+  method by default, the jackknife with `norm_error='jackknife'`. It is zero
+  in the reference bin;
+- for a number, `N` has no error, and both estimators are the standard error
+  of the mean of `S_kb` divided by `|N|`;
+- for a function, the jackknife calls it once without each whole;
+  `norm_error='delta'` raises, since the delta method needs the function's
+  gradient.
+
+Along `z`, each whole's sum is folded first and the reference is taken from
+the folded sum, because `sum_rule_profiles` normalizes the folded sum; a
+single species' `<prop>-norm-err` takes its reference from the unfolded
+profile, because `normalize_z` normalizes before it folds. Each error follows
+the curve it belongs to. The profiles must come from the same reduction as
+the `ens` files: the mean over the wholes' sums is checked against
+`<prop>Sum-scale`, and the `by` columns must name one ensemble per state
+point.
+
+`sum_rule_profiles` also adds the species' `-norm-sem` columns in quadrature
+as `<prop>Sum-norm-sem`. The quadrature sum assumes that the species' errors
+are independent; it refers to the sum of the separately normalized species,
+and to `Sum-norm` only when the species share one normalizer value.
+
+```{deprecated} 1.1.0
+`<prop>Sum-norm-sem` will be removed in 2.0.0; use `<prop>Sum-norm-err`.
+`sum_rule_profiles` warns with `DeprecationWarning` once per call that writes
+it.
+```
 
 ## References
 

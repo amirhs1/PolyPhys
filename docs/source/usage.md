@@ -69,7 +69,8 @@ bin and state point with the columns `<prop>-scale`, `<prop>-normalizer`,
 `<prop>-norm`, and, under the default normalizer, `<prop>-norm-err`, the
 error of `<prop>-norm`, and the deprecated `<prop>-norm-sem`;
 {func}`~polyphys.analyze.sumrule.sum_rule_profiles` sums the species into
-`<prop>Sum-norm`. The inputs must be raw ensemble averages, and
+`<prop>Sum-norm` and, given the `ens` directory of the space, adds its error
+`<prop>Sum-norm-err` from the species sum of each whole. The inputs must be raw ensemble averages, and
 `<prop>-norm-sem`, which will be removed in 2.0.0, is not the error of
 `<prop>-norm`. The [Density](density.md) page, "The density sum rule",
 gives the rule, the normalizers, and the error columns.

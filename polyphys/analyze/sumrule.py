@@ -34,8 +34,16 @@ under that normalizer and drops it under another. The older
 ``<prop>-norm-sem``, the SEM across profiles normalized separately for
 each whole, is carried and dropped the same way.
 
+The error of the normalized species sum ``<prop>Sum-norm`` is
+``<prop>Sum-norm-err``, which :func:`sum_rule_profiles` computes from the
+species sum of each whole, read from the ``ens`` files of
+:mod:`polyphys.analyze.pipeline`, so that it holds the covariance of the
+species within a whole. The older ``<prop>Sum-norm-sem`` adds the species'
+``<prop>-norm-sem`` in quadrature, as if the species were independent.
+
 .. deprecated:: 1.1.0
-   ``<prop>-norm-sem`` will be removed in 2.0.0; use ``<prop>-norm-err``.
+   ``<prop>-norm-sem`` and ``<prop>Sum-norm-sem`` will be removed in
+   2.0.0; use ``<prop>-norm-err`` and ``<prop>Sum-norm-err``.
 
 Notation
 ========
@@ -75,8 +83,8 @@ Contents
   ensemble-averaged profile of one species across a space.
 - :func:`space_profiles_from_spec`: the same, with the study's choices read
   from its :class:`~polyphys.spec.ProjectSpec`.
-- :func:`sum_rule_profiles`: sum the species' scaled profiles and normalize
-  the sum.
+- :func:`sum_rule_profiles`: sum the species' scaled profiles, normalize
+  the sum, and estimate its error from the wholes.
 - :data:`PROFILE_NORMALIZERS` and :data:`SUM_NORMALIZERS`: the default
   normalizers by geometry and direction.
 
@@ -87,6 +95,7 @@ Dependencies
   :func:`~polyphys.manage.organizer.make_database`,
   :func:`~polyphys.manage.organizer.create_fullname`, and
   :func:`~polyphys.manage.organizer.write_provenance`.
+- :mod:`polyphys.analyze.stats`: the error of a ratio of means.
 - :mod:`polyphys.manage.utils` and :mod:`polyphys.manage.types`.
 - :class:`polyphys.spec.ProjectSpec`.
 
@@ -100,6 +109,12 @@ References
   Matter 11, 1877-1888 (2015). https://doi.org/10.1039/c4sm02198c
 - A. H. Sadeghi Isfahani, PhD thesis, University of Waterloo (2024),
   Chapter 3.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 2.5.5.2,
+  "Formulas for functions of two variables".
+  https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
+- P. Young, "Everything you wanted to know about Data Analysis and
+  Fitting but were afraid to ask", arXiv:1210.3781v3 (2014), section
+  II.2. https://arxiv.org/abs/1210.3781
 
 .. versionadded:: 0.6.0
 """
@@ -127,6 +142,7 @@ from ..manage.types import (
 )
 from ..manage.utils import invalid_keyword, round_to_multiple, sort_filenames
 from ..spec import ProjectSpec
+from .stats import _jackknife_error, _ratio_of_means_error
 
 if TYPE_CHECKING:
     # Unused here, but sphinx_autodoc_typehints runs this block to resolve
@@ -151,6 +167,13 @@ logger = logging.getLogger(__name__)
 # intended asymmetry is a fraction of a bin, far above 1e-9 of the range,
 # as for ``_BIN_COUNT_RTOL`` in :mod:`polyphys.analyze.measurer`.
 _FOLD_RTOL = 1e-9
+
+# Relative tolerance, in the largest |<prop>Sum-scale| of a state point, for
+# matching the mean of its wholes' sums with the sum of the ensemble means:
+# the two differ by float64 round-off of the order of the additions, some
+# 1e-16 relative, while wholes of another reduction differ in their leading
+# digits.
+_MEAN_RTOL = 1e-9
 
 
 # The normalizer each density profile takes by default, keyed by (geometry,
@@ -1013,6 +1036,207 @@ def space_profiles_from_spec(
         crowder_attr=spec.crowder_attr)
 
 
+def _fold_wholes(values: np.ndarray, centers: np.ndarray) -> np.ndarray:
+    """
+    Fold the wholes `values`, shape ``(n_bins, n_wholes)``, about
+    :math:`z = 0` by the mirror-bin rule of :func:`normalize_z`: bin
+    :math:`b` is averaged with bin :math:`n_\\mathrm{bins} - 1 - b`, an odd
+    center bin stays as it is, and the ``ceil(n_bins / 2)`` rows are
+    ordered by :math:`|z|`. `centers` are the bin centers.
+
+    Raises
+    ------
+    ValueError
+        If `centers` do not increase symmetrically about :math:`z = 0`, to
+        the tolerance of :func:`normalize_z`.
+    """
+    atol = _FOLD_RTOL * float(np.max(np.abs(centers), initial=0.0))
+    if np.any(np.diff(centers) <= 0) or not np.allclose(
+        centers, -centers[::-1], rtol=0.0, atol=atol
+    ):
+        raise ValueError(
+            "Folding needs bin centers that increase and are symmetric"
+            f" about z = 0; got {centers.tolist()}."
+        )
+    n_bins = len(values)
+    half = n_bins // 2
+    folded: np.ndarray = 0.5 * (values[n_bins - half:]
+                                + values[:half][::-1])
+    if n_bins % 2:
+        folded = np.concatenate([values[[half]], folded], axis=0)
+    return folded
+
+
+def _whole_sums(
+    profiles: Mapping[EntityT, pd.DataFrame],
+    prop: str,
+    point: pd.DataFrame,
+    rows: np.ndarray,
+    ens_database: str,
+    group: GroupT,
+) -> tuple[str, np.ndarray]:
+    """
+    The scaled species sum of every whole of one state point, on the bins
+    of `point`: the ensemble's name and an array of shape
+    ``(n_bins, n_wholes)``.
+
+    `point` holds the state point's rows of the summed frame, and `rows`
+    their positions in every species' frame. Each species' wholes are read
+    from ``<ensemble_long>-<group>-<prop><species>.csv`` in `ens_database`,
+    scaled by the species' ``-scaler``, and added whole by whole; the sum
+    is folded like :func:`normalize_z` when the bins of `point` are the
+    folded ones.
+
+    Raises
+    ------
+    ValueError
+        If the rows span several ensembles or the species disagree on the
+        ensemble; if the species' files disagree on the wholes or the bin
+        centers; if the bins match those of `point` neither as they are
+        nor folded; or if the mean of the wholes' sums is not the
+        ``<prop>Sum-scale`` of `point`.
+    FileNotFoundError
+        If a species' file is missing.
+    """
+    sum_prop = f"{prop}Sum"
+    names: set[str] = set()
+    for frame in profiles.values():
+        names.update(frame["ensemble_long"].iloc[rows].astype(str))
+    if len(names) != 1:
+        raise ValueError(
+            f"'{sum_prop}-norm-err' needs one ensemble per state point; "
+            f"the 'by' columns group {sorted(names)}."
+        )
+    ens_name = names.pop()
+    whole_names: list[str] = []
+    centers = np.empty(0)
+    sums = np.empty((0, 0))
+    for label, frame in profiles.items():
+        species_prop = f"{prop}{label}"
+        path = os.path.join(
+            ens_database,
+            f"{create_fullname(ens_name, group, species_prop)}.csv")
+        if not os.path.isfile(path):
+            raise FileNotFoundError(
+                f"No ensemble file '{path}' for '{sum_prop}-norm-err'.")
+        ensemble = pd.read_csv(path, header=0)
+        if "bin_center" not in ensemble.columns:
+            raise ValueError(f"'{path}' has no 'bin_center' column.")
+        wholes = ensemble.drop(columns="bin_center")
+        species_centers = ensemble["bin_center"].to_numpy(dtype=np.float64)
+        if not whole_names:
+            whole_names = list(wholes.columns)
+            centers = species_centers
+            sums = np.zeros(wholes.shape)
+        elif sorted(wholes.columns) != sorted(whole_names):
+            raise ValueError(
+                f"'{path}' does not hold the wholes of the other species "
+                f"of '{ens_name}'."
+            )
+        elif len(species_centers) != len(centers) or not np.allclose(
+            species_centers, centers
+        ):
+            raise ValueError(
+                f"'{path}' does not hold the bin centers of the other "
+                f"species of '{ens_name}'."
+            )
+        values = wholes[whole_names].to_numpy(dtype=np.float64)
+        # One term of the sum rule per whole: phi / a, or rho * a**2
+        scaler = float(frame[f"{species_prop}-scaler"].iloc[rows[0]])
+        sums += values / scaler if prop.endswith("Phi") else values * scaler
+    point_centers = point["bin_center"].to_numpy(dtype=np.float64)
+    if len(point_centers) != len(centers) or not np.allclose(
+        point_centers, centers
+    ):
+        # The profiles of space_profiles along z are folded; fold the
+        # wholes' sums the same way, so that the mirror bins' covariance
+        # is kept.
+        folded = len(point_centers) == (len(centers) + 1) // 2
+        if folded:
+            sums = _fold_wholes(sums, centers)
+            half = len(centers) // 2
+            folded = np.allclose(
+                point_centers, np.abs(centers[len(centers) - half
+                                              - len(centers) % 2:]))
+        if not folded:
+            raise ValueError(
+                f"The ensemble files of '{ens_name}' do not hold the bin "
+                "centers of its profiles, as they are or folded about "
+                "z = 0."
+            )
+    scale = point[f"{sum_prop}-scale"].to_numpy(dtype=np.float64)
+    atol = _MEAN_RTOL * float(np.max(np.abs(scale), initial=0.0))
+    if not np.allclose(sums.mean(axis=1), scale, rtol=0.0, atol=atol):
+        raise ValueError(
+            f"The mean over the wholes in the ensemble files of "
+            f"'{ens_name}' is not its '{sum_prop}-scale'; the files and "
+            "the profiles come from different reductions."
+        )
+    return ens_name, sums
+
+
+def _sum_norm_error(
+    profiles: Mapping[EntityT, pd.DataFrame],
+    prop: str,
+    point: pd.DataFrame,
+    rows: np.ndarray,
+    normalizer: NormalizerT,
+    ens_database: str,
+    group: GroupT,
+    method: Literal["delta", "jackknife"],
+) -> np.ndarray:
+    """
+    The error of ``<prop>Sum-norm`` of one state point, from the scaled
+    species sum of each of its wholes (:func:`_whole_sums`), as
+    :func:`sum_rule_profiles` defines it: the ratio-of-means error over the
+    wholes for a bin or a number normalizer, and the jackknife of the
+    function for a function normalizer. A zero reference warns, naming
+    the ensemble, and gives NaN in every bin.
+    """
+    sum_prop = f"{prop}Sum"
+    ens_name, sums = _whole_sums(
+        profiles, prop, point, rows, ens_database, group)
+    n_bins, n_wholes = sums.shape
+    zero: str | None
+    if callable(normalizer):
+        # Young, arXiv:1210.3781v3, eqs. (39) and (40): the function of
+        # the means without each whole in turn.
+        if n_wholes < 2:
+            return np.full(n_bins, np.nan)
+        left_out = ((sums.sum(axis=1)[:, np.newaxis] - sums)
+                    / (n_wholes - 1))
+        values = np.empty(n_wholes)
+        for k in range(n_wholes):
+            frame = point.copy()
+            frame[f"{sum_prop}-scale"] = left_out[:, k]
+            values[k] = float(normalizer(frame))
+        if np.any(values == 0):
+            errors, zero = np.full(n_bins, np.nan), "left_out"
+        else:
+            errors, zero = _jackknife_error(left_out / values), None
+    else:
+        if isinstance(normalizer, str):
+            # The bin the normalized sum is divided at, picked once from
+            # the ensemble mean, as _normalizer_value picks it.
+            scale = point[f"{sum_prop}-scale"].to_numpy()
+            index = {"first": 0, "last": n_bins - 1,
+                     "max": int(np.argmax(scale))}[normalizer]
+            references = sums[index]
+        else:
+            # A number has no error: the same value for every whole.
+            references = np.full(n_wholes, float(normalizer))
+        errors, zero = _ratio_of_means_error(sums, references, method)
+    if zero is not None:
+        what = ("the reference value" if zero == "mean"
+                else "a leave-one-out reference value")
+        warnings.warn(
+            f"'{sum_prop}': {what} of ensemble '{ens_name}' is zero; its "
+            f"'{sum_prop}-norm-err' is NaN.",
+            UserWarning,
+        )
+    return errors
+
+
 def sum_rule_profiles(
     profiles: Mapping[EntityT, pd.DataFrame],
     prop: str,
@@ -1021,6 +1245,9 @@ def sum_rule_profiles(
     *,
     by: Sequence[str] = ("ensemble_long",),
     normalizer: NormalizerT | None = None,
+    ens_database: Pathish | None = None,
+    group: GroupT = "all",
+    norm_error: Literal["delta", "jackknife"] = "delta",
 ) -> pd.DataFrame:
     """
     Sum the scaled density profiles of several species, state point by
@@ -1066,6 +1293,23 @@ default None
         :math:`\\phi_c(\\infty) / a_c`. A function is called with the state
         point's frame of the columns below. An explicit value is logged at
         INFO with the default it replaces.
+    ens_database : path-like or None, default None
+        The ``ens`` directory of the space, which holds the files
+        ``<ensemble_long>-<group>-<prop><species>.csv`` that
+        :func:`~polyphys.analyze.pipeline.reduce_space` writes: a
+        ``bin_center`` column and one column per whole, the raw profile of
+        that whole. Given, the result carries ``<prop>Sum-norm-err``; the
+        profiles then need the ``ensemble_long`` and
+        ``<prop><species>-scaler`` columns of :func:`space_profiles`, and
+        each state point of `by` must be one ensemble. None leaves the
+        column out and reads nothing.
+    group : GroupT, default 'all'
+        The particle group in the names of the ``ens`` files. Used only
+        with `ens_database`.
+    norm_error : {'delta', 'jackknife'}, default 'delta'
+        The estimator of ``<prop>Sum-norm-err``: the first-order delta
+        method or the jackknife over the wholes; see the Notes. Used only
+        with `ens_database`.
 
     Returns
     -------
@@ -1073,7 +1317,10 @@ default None
         One row per bin and state point, in the input order: the `by`
         columns, ``bin_center``, ``<prop>Sum-scale`` (the sum over species),
         ``<prop>Sum-normalizer`` (the reference value of the state point),
-        and ``<prop>Sum-norm``. When every species carries
+        and ``<prop>Sum-norm``. With `ens_database`, also
+        ``<prop>Sum-norm-err``, the error of ``<prop>Sum-norm`` from the
+        species sum of each whole, as the Notes define it; it is NaN for
+        an ensemble of one whole. When every species carries
         ``<prop><species>-norm-sem``, also ``<prop>Sum-norm-sem``, the
         species' ``-norm-sem`` values :math:`s_i` added in quadrature,
         :math:`\\sqrt{\\sum_i s_i^2}`, which assumes that the species'
@@ -1086,20 +1333,41 @@ default None
         a_i` over the sum's normalizer, only when every species shares one
         normalizer value.
 
+        .. deprecated:: 1.1.0
+           ``<prop>Sum-norm-sem`` will be removed in 2.0.0; use
+           ``<prop>Sum-norm-err``.
+
     Raises
     ------
     ValueError
         If `profiles` is empty; if the species disagree on the `by` columns
         or on ``bin_center`` in any row; if a row has NaN in a `by` column;
         if (`geometry`, `direction`) has no entry in
-        :data:`SUM_NORMALIZERS`; or if `normalizer` is none of the accepted
-        forms.
+        :data:`SUM_NORMALIZERS`; if `normalizer` is none of the accepted
+        forms; or if `norm_error` is not ``'delta'`` or ``'jackknife'``.
+        With `ens_database`: if `normalizer` is a function and `norm_error`
+        is ``'delta'``; if `prop` does not end in ``'Phi'`` or ``'Rho'``;
+        if a species' profiles lack ``ensemble_long`` or
+        ``<prop><species>-scaler``; if a state point of `by` spans several
+        ensembles; if the species' files of an ensemble disagree on the
+        wholes or the bin centers; if those bin centers match the
+        profiles' neither as they are nor folded about :math:`z = 0`; or
+        if the mean over the wholes' sums is not ``<prop>Sum-scale``, to
+        ``1e-9`` of its largest magnitude, which marks files and profiles
+        from different reductions.
+    FileNotFoundError
+        If `ens_database` holds no file of a species for an ensemble.
 
     Warns
     -----
+    DeprecationWarning
+        Once per call that writes ``<prop>Sum-norm-sem``, which will be
+        removed in 2.0.0 in favor of ``<prop>Sum-norm-err``.
     UserWarning
         If a state point's reference value is zero; its ``<prop>Sum-norm``
-        is then zero.
+        is then zero. With `ens_database`, also if the reference value of
+        an ensemble, or for the jackknife a reference value without one
+        whole, is zero; its ``<prop>Sum-norm-err`` is then NaN.
 
     Examples
     --------
@@ -1120,21 +1388,134 @@ default None
     >>> total['rPhiSum-normalizer'].tolist()
     [1.0, 1.0, 1.0]
 
+    The error of the normalized sum, from two wholes of one ensemble in a
+    cylinder. In the first bin a monomer excess is a crowder deficit, so
+    each whole's sum is 1.0 in the first bin and 0.5 in the second: the
+    normalized sum is the same in both wholes and its error is zero,
+    although each species varies from whole to whole:
+
+    >>> import tempfile
+    >>> from pathlib import Path
+    >>> tmp = tempfile.TemporaryDirectory()
+    >>> centers = [0.5, 1.5]
+    >>> pd.DataFrame({'w1': [0.25, 0.25], 'w2': [0.75, 0.25],
+    ...               'bin_center': centers}).to_csv(
+    ...     Path(tmp.name) / 's1-all-rPhiMon.csv', index=False)
+    >>> pd.DataFrame({'w1': [0.75, 0.25], 'w2': [0.25, 0.25],
+    ...               'bin_center': centers}).to_csv(
+    ...     Path(tmp.name) / 's1-all-rPhiCrd.csv', index=False)
+    >>> keys = {'ensemble_long': ['s1'] * 2, 'bin_center': centers}
+    >>> monomers = pd.DataFrame({**keys, 'rPhiMon-scale': [0.5, 0.25],
+    ...                          'rPhiMon-scaler': 1.0})
+    >>> crowders = pd.DataFrame({**keys, 'rPhiCrd-scale': [0.5, 0.25],
+    ...                          'rPhiCrd-scaler': 1.0})
+    >>> total = sum_rule_profiles({'Mon': monomers, 'Crd': crowders},
+    ...                           'rPhi', 'cylindrical', 'r',
+    ...                           ens_database=tmp.name)
+    >>> total[['rPhiSum-norm', 'rPhiSum-norm-err']]
+       rPhiSum-norm  rPhiSum-norm-err
+    0           1.0               0.0
+    1           0.5               0.0
+    >>> tmp.cleanup()
+
     Notes
     -----
+    Let :math:`k = 1, \\dots, n` number the wholes of one ensemble, the
+    independent runs of one state point, and let
+    :math:`S_{kb} = \\sum_i \\phi_{i,kb} / a_i` (or
+    :math:`\\sum_i a_i^2 \\rho_{i,kb}`) be the species sum of whole
+    :math:`k` in bin :math:`b`, with :math:`\\phi_{i,kb}` the profile of
+    species :math:`i` in that whole and bin, read from the ``ens`` file,
+    and :math:`a_i` its diameter, read from ``<prop><species>-scaler``. The
+    mean over the wholes, :math:`m_b = \\frac{1}{n} \\sum_k S_{kb}`, is
+    ``<prop>Sum-scale``, and ``<prop>Sum-norm`` is :math:`R_b = m_b / N`
+    for the reference value :math:`N`. The species of one whole are
+    correlated by excluded volume: where the monomers are, the crowders are
+    not. Summing the species whole by whole before the spread over the
+    wholes is taken keeps that covariance, which adding the species' own
+    errors in quadrature drops. ``<prop>Sum-norm-err`` is, by the form of
+    `normalizer`:
+
+    - ``'first'``, ``'last'``, or ``'max'``: :math:`N = m_r` is the mean
+      in the reference bin :math:`r`, the first bin, the last bin, or the
+      bin where :math:`m_b` is largest, so :math:`R_b` is a ratio of two
+      means over the same wholes. Its error is that of
+      :class:`~polyphys.analyze.pipeline.Derived` with :math:`S_{kb}` for
+      the wholes: for ``'delta'``, the ratio row of the NIST/SEMATECH
+      e-Handbook, section 2.5.5.2,
+
+      .. math::
+
+          \\sigma_{R_b} = \\frac{1}{|m_r|} \\sqrt{\\frac{\\sum_k
+          (S_{kb} - R_b S_{kr})^2}{n (n - 1)}},
+
+      and for ``'jackknife'`` (Young, eqs. (39), (40), (42), (47), and
+      (52)), with :math:`R_{(k)b}` the ratio of the means without whole
+      :math:`k` and :math:`\\bar R_b` their mean over :math:`k`,
+
+      .. math::
+
+          \\sigma_{R_b} = \\sqrt{\\frac{n - 1}{n} \\sum_k
+          (R_{(k)b} - \\bar R_b)^2}.
+
+      Both are exactly zero in the reference bin. The bin :math:`r` is
+      picked once from the ensemble mean, and both estimators condition on
+      it.
+    - a number: :math:`N` has no error, :math:`R_b` is linear in the mean,
+      and both estimators reduce to the standard error of the mean of
+      :math:`S_{kb}` over the wholes, divided by :math:`|N|`.
+    - a function :math:`f`: the jackknife with
+      :math:`R_{(k)b} = m_{(k)b} / f_{(k)}`, where :math:`m_{(k)b}` is the
+      mean without whole :math:`k` and :math:`f_{(k)}` the function of the
+      state point's frame with :math:`m_{(k)b}` in ``<prop>Sum-scale``
+      (Young, eq. (40), a function of the means without one sample). Only
+      that column changes between the calls, and the jackknife assumes
+      that :math:`f` is smooth in the means. The delta method would need
+      the gradient of :math:`f`, so ``'delta'`` raises.
+
+    Along :math:`z`, the profiles of :func:`space_profiles` are folded
+    about :math:`z = 0`. Each whole's sum is then folded first, by the
+    mirror-bin rule of :func:`normalize_z`, and the reference is taken
+    from the folded sum, as this function normalizes the folded sum; so
+    the error keeps the covariance of the mirror bins and is zero in the
+    reference bin. A single species' ``<prop>-norm-err`` takes its
+    reference from the unfolded profile instead, as :func:`normalize_z`
+    normalizes before it folds: each error follows the curve it belongs
+    to. Scaling and summing are linear, so they commute with the fold.
+
+    The delta method is first order: it holds when :math:`m_r` is well
+    determined relative to its error. The two estimators agree to first
+    order in the spread of the wholes (Young, eqs. (37) and (51)).
+
     Time and space are :math:`O(n_\\text{species} \\, n_\\text{rows})` for
-    the sum, the checks, and the error, plus :math:`O(n_\\text{rows})` per
-    state point for the normalization. See :func:`space_profiles` for the
-    references. The species' errors are correlated within a whole by
-    excluded volume, which the quadrature sum ignores; the per-bin
-    estimator is an open question.
+    the sum and the checks, plus :math:`O(n_\\text{rows})` per state point
+    for the normalization. With `ens_database`, each state point also
+    reads :math:`n_\\text{species}` files and takes
+    :math:`O(n_\\text{species} \\, n_\\text{bins} \\, n_\\text{wholes})`
+    time and :math:`O(n_\\text{bins} \\, n_\\text{wholes})` space, with
+    :math:`n_\\text{wholes}` calls of a function normalizer. See
+    :func:`space_profiles` for the references of the sum rule.
+
+    References
+    ----------
+    - NIST/SEMATECH e-Handbook of Statistical Methods, section 2.5.5.2,
+      "Formulas for functions of two variables".
+      https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
+    - P. Young, "Everything you wanted to know about Data Analysis and
+      Fitting but were afraid to ask", arXiv:1210.3781v3 (2014), section
+      II.2. https://arxiv.org/abs/1210.3781
 
     .. versionadded:: 0.6.0
     .. versionchanged:: 0.7.0
        Added ``<prop>Sum-norm-sem``.
+    .. versionchanged:: 1.1.0
+       Added `ens_database`, `group`, and `norm_error`, and the
+       ``<prop>Sum-norm-err`` column; writing ``<prop>Sum-norm-sem`` warns
+       with :exc:`DeprecationWarning`.
     """
     if not profiles:
         raise ValueError("'profiles' is empty.")
+    invalid_keyword(norm_error, ["delta", "jackknife"])
     try:
         default = SUM_NORMALIZERS[(geometry, direction)]
     except KeyError:
@@ -1152,11 +1533,34 @@ default None
         )
     keys = [*by, "bin_center"]
     sum_prop = f"{prop}Sum"
+    labels = list(profiles)
+    first = profiles[labels[0]]
+    if ens_database is not None:
+        if callable(normalizer) and norm_error == "delta":
+            raise ValueError(
+                "The delta method needs the gradient of a function "
+                "normalizer, which is not known; pass "
+                "norm_error='jackknife' for the error of the sum under "
+                "one."
+            )
+        if prop[-3:] not in ("Phi", "Rho"):
+            raise ValueError(
+                f"'{sum_prop}-norm-err' needs a 'prop' that ends in 'Phi' "
+                f"or 'Rho' to scale the wholes, not {prop!r}."
+            )
+        for label in labels:
+            needed = ["ensemble_long", f"{prop}{label}-scaler"]
+            absent = [column for column in needed
+                      if column not in profiles[label].columns]
+            if absent:
+                raise ValueError(
+                    f"'{sum_prop}-norm-err' needs the columns {absent} of "
+                    f"the {label!r} profiles, as space_profiles writes "
+                    "them."
+                )
 
     # The key columns of the first species fix the row order; every other
     # species must match them row for row.
-    labels = list(profiles)
-    first = profiles[labels[0]]
     total = first[keys].reset_index(drop=True)
     total[f"{sum_prop}-scale"] = 0.0
     # The species' normalized errors add in quadrature when every species
@@ -1166,6 +1570,12 @@ default None
         for label in labels
     )
     if with_error:
+        warnings.warn(
+            f"The '{sum_prop}-norm-sem' column is deprecated since 1.1.0 "
+            f"and will be removed in 2.0.0; use '{sum_prop}-norm-err', the "
+            f"error of '{sum_prop}-norm', which 'ens_database' adds.",
+            DeprecationWarning, stacklevel=2,
+        )
         total[f"{sum_prop}-norm-sem"] = 0.0
     for label in labels:
         frame = profiles[label]
@@ -1196,8 +1606,16 @@ default None
             raise ValueError(
                 f"{missing} {rows} no value in the 'by' columns "
                 f"{list(by)}; the group-by would drop them.")
-        groups = [group for _, group in total.groupby(list(by), sort=False)]
+        points = [point for _, point in total.groupby(list(by), sort=False)]
     else:
-        groups = [total]
-    normalized = [_normalize(sum_prop, group, normalizer) for group in groups]
+        points = [total]
+    normalized = []
+    for point in points:
+        frame = _normalize(sum_prop, point, normalizer)
+        if ens_database is not None:
+            # The total's index is the row position in every species.
+            frame[f"{sum_prop}-norm-err"] = _sum_norm_error(
+                profiles, prop, point, point.index.to_numpy(), normalizer,
+                os.fspath(ens_database), group, norm_error)
+        normalized.append(frame)
     return pd.concat(normalized, axis=0).sort_index().reset_index(drop=True)

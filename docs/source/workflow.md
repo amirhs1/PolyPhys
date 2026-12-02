@@ -165,3 +165,4 @@ provenance record and then
 | one whole        | its frames, correlated       | blocked standard error, {func}`~polyphys.analyze.stats.sem_blocked` |
 | one ensemble     | its replicates, independent  | plain standard error, the `-sem` columns |
 | a normalized profile | its replicates, then normalized | `<property>-norm-err`, the delta method or the jackknife over the replicates; along `z`, of the folded curve; see [Density](density.md) |
+| a normalized species sum | each replicate's sum over species, then normalized | `<property>Sum-norm-err`, the same two estimators on the per-replicate sums, which keeps the covariance of the species; see [Density](density.md) |
