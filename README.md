@@ -81,7 +81,7 @@ When they are installed, the package requires MDAnalysis 2.8 and matplotlib
 Releases before v1.0.0 are not on PyPI; install one from its tag:
 
 ```bash
-python -m pip install "git+https://github.com/amirhs1/PolyPhys.git@v1.0.0"
+python -m pip install "git+https://github.com/amirhs1/PolyPhys.git@v0.9.0"
 ```
 
 For a development checkout:
