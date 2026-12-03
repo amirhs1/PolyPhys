@@ -160,8 +160,8 @@ The research code's `visualize` package also held its study tables (labels,
 titles, and per-project settings), fifteen figure scripts tied to the
 research code's column names, four end-to-end-distribution plotters that
 nothing called, and seven helpers and seven palettes with no callers. None
-of that is in PolyPhys: the tables and figures are study code, for
-each study's folder when its figures are ported, and the rest had no
-use. The one bug the ported helpers carried, a legend attribute that
+of that is in PolyPhys: the tables and figures are study code, which
+polyphys-lab holds in its `polyphys_lab.figures` and `polyphys_lab.tables`
+modules, and the rest had no use. The one bug the ported helpers carried, a legend attribute that
 matplotlib 3.9 removed, is fixed with its replacement, which matplotlib 3.7
 introduced. The extra requires `matplotlib>=3.8.4`.

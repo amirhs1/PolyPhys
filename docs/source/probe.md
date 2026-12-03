@@ -221,7 +221,7 @@ asphericity with `unwrap` set is the only observable.
 
 ```python
 from polyphys.probe import ChainSize, write_stamps
-from trans_foci_cyl import PROBE, TransFociCyl
+from polyphys_lab.trans_foci_cyl import PROBE, TransFociCyl
 
 parser = TransFociCyl(trajectory, 'whole', 'bug', ispath=True)
 analysis = ChainSize.from_spec(universe, PROBE).run()
