@@ -29,6 +29,7 @@ Dependencies
   `types`, `typing`.
 - `MDAnalysis <https://docs.mdanalysis.org/>`_ 2.8 or later, through the
   ``mda`` extra.
+- `NumPy <https://numpy.org/>`_.
 - `pandas <https://pandas.pydata.org/>`_.
 - :mod:`polyphys.manage.parser`: :class:`~polyphys.manage.parser.ParserBase`.
 - :data:`polyphys.__version__`, the version the stamps record.
