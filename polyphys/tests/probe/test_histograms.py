@@ -19,6 +19,8 @@ values are conservation: every position of a real frame falls inside the
 edges, so each frame's counts sum to the species' particle number in the
 whole's name, and the run's counts to the number of frames times it.
 """
+from typing import get_args
+
 import numpy as np
 import pytest
 from numpy.testing import (
@@ -27,6 +29,7 @@ from numpy.testing import (
     assert_equal,
 )
 
+from polyphys.manage.types import PlaneT
 from polyphys.tests.synthetic import ChainCyl, RingCub
 from polyphys.spec import ProbeSpec, ProjectSpec
 
@@ -214,6 +217,17 @@ def test_block_means_times_block_frames_give_the_summed_map(make_analysis,
                     analysis.results[f'{plane}HistMon'], rtol=RTOL, atol=ATOL)
     assert analysis.results[f'{plane}HistMon'].sum() == pytest.approx(
         15.0, abs=ATOL)
+
+
+def test_plane_type_names_the_planes_the_probe_writes(make_analysis):
+    """PlaneT names exactly the planes whose maps the probe writes, so a
+    plane typed with it names a written ``<plane>Hist<species>``."""
+    analysis = make_analysis().run()
+
+    written = {key.removesuffix('HistBlockMon') for key in analysis.results
+               if key.endswith('HistBlockMon')}
+
+    assert written == set(get_args(PlaneT))
 
 
 def test_blocks_follow_the_frames_of_the_run(make_analysis):

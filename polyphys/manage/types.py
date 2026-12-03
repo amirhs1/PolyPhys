@@ -130,8 +130,9 @@ PhaseT = Literal['simsAll', 'simsCont', 'logs', 'trjs', 'probes', 'analysis',
 #: number; or by a function of the scaled profile that returns the value.
 NormalizerT = (Literal['first', 'last', 'max'] | float
                | Callable[[pd.DataFrame], float])
-#: A Cartesian plane, ``'xy'``, ``'yz'``, or ``'zx'``.
-PlaneT = Literal['xy', 'yz', 'zx']
+#: A Cartesian plane whose map the probe writes, ``'xy'``, ``'xz'``, or
+#: ``'yz'``: the map has rows along the plane's first axis.
+PlaneT = Literal['xy', 'xz', 'yz']
 #: A lineage level that the probe writes, ``'segment'`` or ``'whole'``.
 PrimitiveLineageT = Literal['segment', 'whole']
 #: The name of a physical property, such as ``'gyrT'``.
