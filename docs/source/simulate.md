@@ -183,7 +183,7 @@ period in two ways, both in units of $\sigma$.
 From a reference run, `period_from_spans` takes the chain's span $s$ along
 the axis in each frame, `polyphys.analyze.measurer.fsd` along the cylinder's
 axis in the unwrapped frame (the probes' `fsdT`), and returns
-$l_{\mathrm{cyl}} = k\,s_q$: the safety factor $k$, 3 by default, times the
+$l_{\mathrm{cyl}} = f\,s_q$: the safety factor $f$, 3 by default, times the
 percentile $s_q$ of the spans over all frames and replicates, the 95th by
 default. An upper percentile, not the mean span or the radius of gyration,
 bounds the extent the chain reaches in its fluctuations. A crowder-free
@@ -205,16 +205,17 @@ of the extent of a self-avoiding chain of $N$ beads of size $a$ in a
 cylinder of diameter $D$,
 
 $$
-R_\parallel = c\,N a \left(\frac{a}{D}\right)^{2/3},
+R_\parallel = c_\parallel N a \left(\frac{a}{D}\right)^{2/3},
 $$
 
 a line of blobs of size $D$, each holding about $(D/a)^{5/3}$ beads (Daoud
 and de Gennes, J. Phys. France 38, 85 (1977), Eq. 2.11), and
-$k R_\parallel$ is a first period. The scaling argument gives no prefactor
-$c$, so `prefactor` is 1 by default; fits to bead-spring simulations give
-$c \approx 1.0$ (Jun, Thirumalai, and Ha, Phys. Rev. Lett. 101, 138101
-(2008), from their fitted free energy) and $c \approx 1.1$ (Jung, Jun, and
-Ha, Phys. Rev. E 79, 061912 (2009), at $N = 256$). Pass the diameter the
+$f R_\parallel$ is a first period. The scaling argument gives no prefactor
+$c_\parallel$, so `prefactor` is 1 by default; fits to bead-spring
+simulations give $c_\parallel \approx 1.0$ (Jun, Thirumalai, and Ha, Phys.
+Rev. Lett. 101, 138101 (2008), from their fitted free energy) and
+$c_\parallel \approx 1.1$ (Jung, Jun, and Ha, Phys. Rev. E 79, 061912
+(2009), at $N = 256$). Pass the diameter the
 prefactor was fitted with, such as $D - a$, the diameter the bead centers
 reach. The estimate needs a long chain in a cylinder much wider than a
 bead; for a short chain or a narrow cylinder its prefactor is uncertain, and
