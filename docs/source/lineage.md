@@ -290,7 +290,7 @@ first appear, joined by `; `.
 
 ### Provenance records
 
-Every stage directory that PolyPhys writes holds one provenance record,
+A stage directory that the reduction writes holds one provenance record,
 named for the directory: `<prefix>-<group>-<stage>-provenance.json`. It
 is a JSON object with one key, `polyphys_version`, the
 {data}`polyphys.__version__` of the last run that wrote into the stage.
@@ -321,7 +321,11 @@ When a stage already holds a record of another version, as it does when a
 newer PolyPhys writes into a stage that an older one wrote, the record is
 overwritten with a `UserWarning`: the stage may then hold artifacts of both
 versions. The probe writes no record; each probed artifact's version is
-the `polyphys_version` column of its stamps instead. Nothing in PolyPhys
+the `polyphys_version` column of its stamps instead. Nor do the
+organizer's writers of the stages below `space`, such as
+{func}`~polyphys.manage.organizer.ensemble` and
+{func}`~polyphys.manage.organizer.children_stamps`, when called on their
+own: a stage they alone fill holds no record. Nothing in PolyPhys
 reads a record, so a stage written before 1.1.0, which has none, reads and
 reduces as before.
 
