@@ -505,5 +505,5 @@ it.
   "Formulas for functions of two variables", the row for a ratio of means.
   <https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm>
 - P. Young, "Everything you wanted to know about Data Analysis and Fitting
-  but were afraid to ask", arXiv:1210.3781v3 (2014), section II.2.2, for
+  but were afraid to ask", arXiv:1210.3781v3 (2014), section II B 2, for
   the jackknife. <https://arxiv.org/abs/1210.3781>

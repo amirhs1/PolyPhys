@@ -149,8 +149,12 @@ Dependencies
 - :mod:`polyphys.analyze.clusters`: the foci pair kernels.
 - :mod:`polyphys.analyze.correlations`:
   :func:`~polyphys.analyze.correlations.acf`.
+- :mod:`polyphys.analyze.measurer`: the bin edges of a histogram.
 - :mod:`polyphys.analyze.stats`:
-  :func:`~polyphys.analyze.stats.sem_blocked`.
+  :func:`~polyphys.analyze.stats.sem_blocked`, and the errors of a ratio of
+  means.
+- :mod:`polyphys.analyze.sumrule`:
+  :data:`~polyphys.analyze.sumrule.PROFILE_NORMALIZERS`.
 - :mod:`polyphys.manage.organizer`: the lineage reducers.
 - :mod:`polyphys.manage.utils`:
   :func:`~polyphys.manage.utils.round_to_multiple`.
@@ -169,7 +173,7 @@ References
   \\bar Z`, for the delta-method error of a ratio of means.
   https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
 - P. Young, "Everything you wanted to know about Data Analysis and Fitting
-  but were afraid to ask", arXiv:1210.3781v3 (2014), section II.2.2,
+  but were afraid to ask", arXiv:1210.3781v3 (2014), section II B 2,
   eqs. (39), (42), (47), and (52), for the jackknife error of a function of
   means. https://arxiv.org/abs/1210.3781
 
@@ -417,17 +421,19 @@ class Derived:
           (R_{(k)b} - \\bar R_b)^2}.
 
     The two agree to first order in the spread of the wholes (Young,
-    eqs. (37) and (51)); at :math:`n = 2` the jackknife equals
-    ``<name>-norm-sem``. Both are exactly zero in the reference bin of an
-    unfolded profile, and both are unchanged when every whole is multiplied
-    by one constant, so the column holds for the scaled profile of the sum
-    rule, such as its :math:`1 / a` or :math:`a^2`. The delta method is
-    first order: it holds when :math:`m_r` is well determined relative to
-    its error, and the bias of :math:`R_b` itself is of order
-    :math:`1 / n` (Young, eq. (34)). With one whole the error is NaN, as
+    eqs. (37) and (51)); at :math:`n = 2` the jackknife of an unfolded
+    profile equals ``<name>-norm-sem``. Both are exactly zero in the
+    reference bin of an unfolded profile, and both are unchanged when every
+    whole is multiplied by one constant, so the column holds for the scaled
+    profile of the sum rule, such as its :math:`1 / a` or :math:`a^2`. The
+    delta method is first order: it holds when :math:`m_r` is well
+    determined relative to its error, and the bias of :math:`R_b` itself is
+    of order :math:`1 / n` (Young, eq. (34)). With one whole the error is
+    NaN, as
     the organizer's ``-sem`` is. A zero :math:`m_r`, or for the jackknife
     a zero mean without one whole in bin :math:`r`, gives NaN in every bin
-    with a :class:`UserWarning` naming the ensemble.
+    with a :class:`UserWarning` naming the ensemble; so does a whole that is
+    zero in bin :math:`r` for ``<name>-norm-sem``.
 
     With `fold`, each whole is folded first by the mirror-bin rule of
     :func:`~polyphys.analyze.sumrule.normalize_z`, bin :math:`b` averaged
@@ -458,7 +464,7 @@ class Derived:
       https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
     - P. Young, "Everything you wanted to know about Data Analysis and
       Fitting but were afraid to ask", arXiv:1210.3781v3 (2014), section
-      II.2. https://arxiv.org/abs/1210.3781
+      II B. https://arxiv.org/abs/1210.3781
 
     Examples
     --------
@@ -1284,7 +1290,9 @@ def reduce_space(
         ensemble average carries ``<property>-norm-sem``, which will be
         removed in 2.0.0 in favor of ``<property>-norm-err``.
     UserWarning
-        When an ensemble's reference value is zero; see :class:`Derived`.
+        When an ensemble's reference value is zero, or, for
+        ``<property>-norm-sem``, when one whole is zero in the reference
+        bin; see :class:`Derived`.
 
     Notes
     -----

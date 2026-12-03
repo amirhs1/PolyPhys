@@ -114,7 +114,7 @@ References
   https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
 - P. Young, "Everything you wanted to know about Data Analysis and
   Fitting but were afraid to ask", arXiv:1210.3781v3 (2014), section
-  II.2. https://arxiv.org/abs/1210.3781
+  II B. https://arxiv.org/abs/1210.3781
 
 .. versionadded:: 0.6.0
 """
@@ -1503,7 +1503,7 @@ default None
       https://www.itl.nist.gov/div898/handbook/mpc/section5/mpc552.htm
     - P. Young, "Everything you wanted to know about Data Analysis and
       Fitting but were afraid to ask", arXiv:1210.3781v3 (2014), section
-      II.2. https://arxiv.org/abs/1210.3781
+      II B. https://arxiv.org/abs/1210.3781
 
     .. versionadded:: 0.6.0
     .. versionchanged:: 0.7.0
