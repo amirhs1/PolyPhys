@@ -1281,9 +1281,12 @@ def histogram_2d(plane: str, species: EntityT) -> PropertySpec:
     Parameters
     ----------
     plane : str
-        The plane as the probe phase names it, such as ``'xy'`` or
-        ``'xz'``: the property is ``<plane>Hist<species>``. Its edges are
-        the :func:`edge` properties of the plane's two directions.
+        The plane as the probe phase names it, an ordered pair of distinct
+        Cartesian axes (:py:obj:`~polyphys.manage.types.PlaneT`), such as
+        ``'xy'`` or ``'xz'``: the property is ``<plane>Hist<species>``.
+        The map of plane ``ab`` has rows along ``a`` and columns along
+        ``b``, so the ``ba`` map is the ``ab`` map transposed. Its edges
+        are the :func:`edge` properties of the plane's two directions.
     species : str
         The species, such as ``'Crd'``.
 
@@ -1292,12 +1295,26 @@ def histogram_2d(plane: str, species: EntityT) -> PropertySpec:
     PropertySpec
         A ``'histogram'`` ``'matrix'`` property.
 
+    Notes
+    -----
+    The name is not checked against the planes. The probe writes the
+    ``xy``, ``xz``, and ``yz`` maps unless it is given other planes;
+    :func:`~polyphys.analyze.pipeline.reduce_space` reads a map whose
+    files are named with the plane's axes swapped from those files,
+    transposed, so ``histogram_2d('zx', 'Crd')`` reduces a space that
+    holds ``xzHistCrd`` files.
+
     Examples
     --------
     >>> histogram_2d('xy', 'Crd').prop
     'xyHistCrd'
+    >>> histogram_2d('zx', 'Crd').prop
+    'zxHistCrd'
 
     .. versionadded:: 0.6.0
+    .. versionchanged:: 1.1.0
+       The rows-then-columns rule is stated for every ordered pair of
+       axes; the property returned is unchanged.
     """
     return PropertySpec(f'{plane}Hist', species, 'histogram', 'matrix')
 

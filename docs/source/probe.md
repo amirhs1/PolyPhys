@@ -308,7 +308,8 @@ outside them. The pair distances are translation invariant and ignore
 
 {class}`~polyphys.probe.histograms.SpatialHistograms` bins every species of
 a `ProbeSpec` in every frame, after wrapping and recentering, along the
-directions of the geometry and in the three Cartesian planes:
+directions of the geometry and in Cartesian planes, by default `xy`, `xz`,
+and `yz`:
 
 | Geometry      | Per frame, int64 `(n_frames, n_bins)` | Per block, float64 `(n_blocks, n_a, n_b)` |
 | ------------- | ------------------------------------- | ----------------------------------------- |
@@ -323,9 +324,22 @@ per frame, as the maintainer decided on 2026-11-03, so the time dependence
 of a profile and its block statistics stay available. A map per frame
 would not fit in memory, so the maps are averaged over blocks of
 `block_frames` consecutive frames of the run, with `blockFrames` holding
-the frames in each block; with $b = 100$ and $200 \times 200$ cells the
-three planes cost about 1 MB per block per species. The `xz` map is
-transposed to rows along $x$, as the research code stored it.
+the frames in each block; with $b = 100$ and $200 \times 200$ cells
+three planes cost about 1 MB per block per species.
+
+A plane is an ordered pair of distinct Cartesian axes, and its name says
+how its map is stored: the map of the plane `ab` has rows along $a$ and
+columns along $b$, shape `(n_a, n_b)`, so the `ba` map is the `ab` map
+transposed. The six names are `xy`, `yx`, `xz`, `zx`, `yz`, and `zy`
+({data}`~polyphys.manage.types.PlaneT`). The `planes` argument of
+{class}`~polyphys.probe.histograms.SpatialHistograms`, new in 1.1.0, sets
+the planes whose maps a run keeps and saves. Its default is the research
+code's `xy`, `xz`, and `yz`, the `xz` map with rows along $x$ as the
+research code stored it; `from_spec` uses the default. A study that wants
+the `zx` map of a space probed with the default planes need not probe
+again: {func}`~polyphys.analyze.pipeline.reduce_space` reads a map asked
+for under one name from the files of the other name, transposed, as the
+[Pipeline](pipeline.md) page describes.
 
 {func}`~polyphys.probe.histograms.histogram_edges` builds a whole's edges
 from the spec's bin sizes, resolved for the whole, with
@@ -369,8 +383,8 @@ analysis.save(save_to, f'{parser.name}-{parser.group}')
 `save` writes, per species and direction, `<name>-<dir>Edge<Species>.npy`,
 `<name>-<dir>Hist<Species>.npy` (summed over the frames, the research
 artifact), and `<name>-<dir>HistT<Species>.npy` (per frame); the Cartesian
-edges `<name>-xEdge.npy`, `yEdge`, `zEdge` without a species; per plane and
-species `<name>-<plane>Hist<Species>.npy` (summed) and
+edges `<name>-xEdge.npy`, `yEdge`, `zEdge` without a species; per plane of
+`planes` and species `<name>-<plane>Hist<Species>.npy` (summed) and
 `<name>-<plane>HistBlock<Species>.npy` (per block); and
 `<name>-blockFrames.npy`.
 

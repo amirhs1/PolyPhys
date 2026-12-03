@@ -6,8 +6,8 @@
 The :mod:`polyphys.probe.histograms` module bins the positions of every
 species of a study in every frame of a trajectory: one-dimensional
 histograms along the directions of the geometry, kept per frame, and
-two-dimensional maps in the three Cartesian planes, kept as the mean map
-of each block of consecutive frames. :class:`SpatialHistograms` is an
+two-dimensional maps in Cartesian planes, kept as the mean map of each
+block of consecutive frames. :class:`SpatialHistograms` is an
 MDAnalysis :class:`~MDAnalysis.analysis.base.AnalysisBase`, so it runs over
 a slice of frames in serial or, split across workers, in parallel;
 :func:`histogram_edges` builds the bin edges of one whole from its probe
@@ -105,7 +105,7 @@ array([2, 1])
 """
 import math
 from pathlib import Path
-from typing import Any, Callable, Mapping, Self
+from typing import Any, Callable, Mapping, Self, Sequence, get_args
 
 import numpy as np
 from MDAnalysis.analysis.results import ResultsGroup
@@ -122,6 +122,7 @@ from ..manage.types import (
     EntityT,
     GeometryT,
     Pathish,
+    PlaneT,
 )
 from .core import _ProbeAnalysis, _compute_part
 
@@ -143,7 +144,13 @@ _DIRECTIONS: Mapping[GeometryT, tuple[DirectionT, ...]] = {
     'cylindrical': ('r', 'z', 'theta'),
 }
 _CARTESIAN: tuple[DirectionT, ...] = ('x', 'y', 'z')
-_PLANES: tuple[str, ...] = ('xy', 'xz', 'yz')
+# The planes a map may be in, the planes mapped by default, which are the
+# research code's, and the planes planar_cartesian_histogram bins directly,
+# each with the axis it sums over: the two axes it bins follow that axis in
+# cyclic order. A map in another plane is the transpose of one of these.
+_PLANES: tuple[PlaneT, ...] = get_args(PlaneT)
+_DEFAULT_PLANES: tuple[PlaneT, ...] = ('xy', 'xz', 'yz')
+_NATIVE_PLANES: Mapping[str, AxisT] = {'xy': 2, 'yz': 0, 'zx': 1}
 _AXIS: AxisT = 2  # the cylinder axis, z, in every study
 
 # The directions each geometry makes periodic, along which a position is
@@ -199,19 +206,34 @@ def _check_recenter(recenter: Any) -> RecenterT:
         f"not {recenter!r}.")
 
 
+def _check_planes(planes: Any) -> tuple[PlaneT, ...]:
+    """Validate the planes of the maps and return them as a tuple."""
+    if isinstance(planes, str) or not isinstance(planes, Sequence) or not (
+            planes):
+        raise ValueError(
+            f"'planes' must be a non-empty sequence of planes from "
+            f"{list(_PLANES)}, not {planes!r}.")
+    unknown = [plane for plane in planes if plane not in _PLANES]
+    if unknown:
+        raise ValueError(
+            f"'planes' holds {unknown}; a plane is one of {list(_PLANES)}.")
+    if len(set(planes)) != len(planes):
+        raise ValueError(f"'planes' names a plane twice: {list(planes)!r}.")
+    return tuple(planes)
+
+
 def _planar(
     positions: np.ndarray, plane: str, edges: Mapping[str, np.ndarray]
 ) -> np.ndarray:
-    """One frame's map in `plane`, rows along its first axis."""
-    if plane == 'xy':
+    """One frame's map in `plane`, rows along its first axis and columns
+    along its second."""
+    if plane in _NATIVE_PLANES:
         return measurer.planar_cartesian_histogram(
-            positions, [edges['x'], edges['y']], 2)
-    if plane == 'yz':
-        return measurer.planar_cartesian_histogram(
-            positions, [edges['y'], edges['z']], 0)
-    # dim=1 bins (z, x); transpose to the research code's (x, z).
-    return measurer.planar_cartesian_histogram(
-        positions, [edges['z'], edges['x']], 1).T
+            positions, [edges[plane[0]], edges[plane[1]]],
+            _NATIVE_PLANES[plane])
+    # The plane with its axes swapped is binned directly; its transpose has
+    # rows along this plane's first axis.
+    return _planar(positions, plane[::-1], edges).T
 
 
 def histogram_edges(
@@ -335,6 +357,9 @@ class SpatialHistograms(_ProbeAnalysis):
     histograms per frame and two-dimensional maps per block of frames.
 
     .. versionadded:: 0.7.0
+    .. versionchanged:: 1.1.0
+       The `planes` argument, which sets the planes of the maps; a plane is
+       any ordered pair of distinct Cartesian axes.
 
     Parameters
     ----------
@@ -357,6 +382,12 @@ class SpatialHistograms(_ProbeAnalysis):
         How a frame's positions are moved before binning: ``'half'``
         subtracts half the frame's box lengths, ``'none'`` nothing, a
         triple its values. The positions in the trajectory are untouched.
+    planes : sequence of :py:obj:`~.PlaneT`, default ('xy', 'xz', 'yz')
+        The planes of the maps, each an ordered pair of distinct Cartesian
+        axes, in the order ``results`` and :meth:`save` list them: the map
+        of plane ``ab`` has rows along ``a`` and columns along ``b``, so
+        the ``ba`` map is the ``ab`` map transposed. The default planes are
+        the research code's.
     verbose : bool, default False
         Whether to show a progress bar during
         :meth:`~MDAnalysis.analysis.base.AnalysisBase.run`.
@@ -374,16 +405,19 @@ class SpatialHistograms(_ProbeAnalysis):
         The block length.
     recenter : :py:data:`~polyphys.spec.RecenterT`
         The recentering, a triple as floats.
+    planes : tuple of :py:obj:`~.PlaneT`
+        The planes of the maps.
     results : :class:`~MDAnalysis.analysis.results.Results`
         After :meth:`~MDAnalysis.analysis.base.AnalysisBase.run`, for each
         species ``S`` and direction ``d`` of the geometry, ``dHistTS``, int64
         ``(n_frames, n_bins)``, the counts of frame ``i`` in row ``i``, and
         ``dHistS``, int64 ``(n_bins,)``, their sum over the frames; for each
-        plane ``p`` in ``xy``, ``xz``, ``yz``, ``pHistBlockS``, float64
-        ``(n_blocks, n_a, n_b)``, the mean map of each block, rows along the
-        plane's first axis, and ``pHistS``, float64 ``(n_a, n_b)``, the counts
-        summed over the frames; and ``blockFrames``, int64 ``(n_blocks,)``, the
-        frames in each block.
+        plane ``p = ab`` of `planes`, ``pHistBlockS``, float64
+        ``(n_blocks, n_a, n_b)``, the mean map of each block, rows along
+        the plane's first axis ``a`` and columns along its second ``b``,
+        and ``pHistS``, float64 ``(n_a, n_b)``, the counts summed over the
+        frames; and ``blockFrames``, int64 ``(n_blocks,)``, the frames in
+        each block.
     n_frames : int
         After :meth:`~MDAnalysis.analysis.base.AnalysisBase.run`, the number of
         frames analyzed, from :class:`~MDAnalysis.analysis.base.AnalysisBase`.
@@ -402,8 +436,11 @@ class SpatialHistograms(_ProbeAnalysis):
         `edges` lacks a key the geometry needs or has edges that are not a
         one-dimensional increasing array of at least two values; if `geometry`
         is unknown; if `block_frames` is not a positive integer; if `recenter`
-        is neither ``'none'``, ``'half'``, nor a triple of finite numbers; or,
-        during :meth:`~MDAnalysis.analysis.base.AnalysisBase.run`, if a frame
+        is neither ``'none'``, ``'half'``, nor a triple of finite numbers; if
+        `planes` is empty, is not a sequence of planes, holds a name that is
+        not an ordered pair of distinct Cartesian axes, or names a plane
+        twice; or, during
+        :meth:`~MDAnalysis.analysis.base.AnalysisBase.run`, if a frame
         carries no box, or if a wrapped and recentered position falls outside
         the edges of a direction or a Cartesian axis.
 
@@ -425,8 +462,11 @@ class SpatialHistograms(_ProbeAnalysis):
     :func:`~polyphys.analyze.measurer.azimuth_cyl_histogram` in a cylinder,
     :func:`~polyphys.analyze.measurer.radial_histogram` in a cube, and
     :func:`~polyphys.analyze.measurer.planar_cartesian_histogram` in each
-    plane, with the ``xz`` map transposed to rows along ``x`` as the
-    research code stored it. A position outside the edges after wrapping
+    plane. That function bins the planes ``xy``, ``yz``, and ``zx``
+    directly, the two axes after the one it sums over in cyclic order; the
+    map of ``yx``, ``zy``, or ``xz`` is the transpose of one of those, so
+    the ``xz`` map has rows along ``x``, as the research code stored it. A
+    position outside the edges after wrapping
     raises, so every frame's counts sum to the species' particle number:
     the research code's ``np.histogram`` dropped such a position silently,
     and did not wrap.
@@ -450,7 +490,8 @@ class SpatialHistograms(_ProbeAnalysis):
     :math:`8 K B_a B_b` bytes, for :math:`F` frames, :math:`K = \\lceil F /
     b \\rceil` blocks, and :math:`B_a \\times B_b` cells: with
     :math:`b = 100` and :math:`200 \\times 200` cells, about 1 MB per
-    block per species for the three planes. Wrapping adds :math:`O(N)`
+    block per species for three planes. The time and the space of the maps
+    grow linearly with the number of planes. Wrapping adds :math:`O(N)`
     time per frame and species.
 
     References
@@ -491,6 +532,20 @@ class SpatialHistograms(_ProbeAnalysis):
             [0., 1.]]])
     >>> float(analysis.results['xyHistCrd'].sum())
     2.0
+
+    With `planes`, the maps are in the planes named; the ``zx`` map is the
+    ``xz`` map transposed:
+
+    >>> both = SpatialHistograms(
+    ...     {'Crd': universe.atoms}, edges, geometry='cylindrical',
+    ...     block_frames=2, recenter=(2.0, 2.0, 2.0),
+    ...     planes=('xz', 'zx')).run()
+    >>> both.results['xzHistCrd']
+    array([[0., 0.],
+           [1., 1.]])
+    >>> both.results['zxHistCrd']
+    array([[0., 1.],
+           [0., 1.]])
     """
 
     _analysis_algorithm_is_parallelizable = True
@@ -503,6 +558,7 @@ class SpatialHistograms(_ProbeAnalysis):
         geometry: GeometryT,
         block_frames: int,
         recenter: RecenterT = 'half',
+        planes: Sequence[PlaneT] = _DEFAULT_PLANES,
         verbose: bool = False,
     ) -> None:
         groups = dict(groups)
@@ -547,6 +603,7 @@ class SpatialHistograms(_ProbeAnalysis):
         self.geometry: GeometryT = geometry
         self.block_frames = block_frames
         self.recenter = _check_recenter(recenter)
+        self.planes = _check_planes(planes)
         self._directions = _DIRECTIONS[geometry]
         self._histograms = _HISTOGRAMS[geometry]
         self._run_n_frames = 0
@@ -567,7 +624,8 @@ class SpatialHistograms(_ProbeAnalysis):
         The species are ``spec.histogram_species``, each selected with its
         string in ``spec.selections``; the edges are
         :func:`histogram_edges`'s; the geometry, block length, and
-        recentering are the spec's.
+        recentering are the spec's; the planes are the default ``xy``,
+        ``xz``, and ``yz``.
 
         .. versionadded:: 0.7.0
 
@@ -689,7 +747,7 @@ class SpatialHistograms(_ProbeAnalysis):
             for direction in self._directions:
                 lookup[f"{direction}HistT{species}"] = (
                     ResultsGroup.ndarray_vstack)
-            for plane in _PLANES:
+            for plane in self.planes:
                 lookup[f"{plane}HistBlock{species}"] = (
                     ResultsGroup.ndarray_sum)
         return ResultsGroup(lookup=lookup)
@@ -706,7 +764,7 @@ class SpatialHistograms(_ProbeAnalysis):
                 self.results[f"{direction}HistT{species}"] = np.zeros(
                     (self.n_frames, self.edges[direction].size - 1),
                     dtype=np.int64)
-            for plane in _PLANES:
+            for plane in self.planes:
                 self.results[f"{plane}HistBlock{species}"] = np.zeros(
                     (n_blocks, self.edges[plane[0]].size - 1,
                      self.edges[plane[1]].size - 1), dtype=np.float64)
@@ -759,7 +817,7 @@ class SpatialHistograms(_ProbeAnalysis):
                         f"fall outside the {key} edges "
                         f"[{edges[0]}, {edges[-1]}] in frame "
                         f"{self._ts.frame}.")
-            for plane in _PLANES:
+            for plane in self.planes:
                 self.results[f"{plane}HistBlock{species}"][block] += _planar(
                     positions, plane, self.edges)
 
@@ -774,7 +832,7 @@ class SpatialHistograms(_ProbeAnalysis):
             for direction in self._directions:
                 self.results[f"{direction}Hist{species}"] = self.results[
                     f"{direction}HistT{species}"].sum(axis=0)
-            for plane in _PLANES:
+            for plane in self.planes:
                 key = f"{plane}HistBlock{species}"
                 sums = self.results[key]
                 self.results[f"{plane}Hist{species}"] = sums.sum(axis=0)
@@ -789,9 +847,10 @@ class SpatialHistograms(_ProbeAnalysis):
         For each species ``S`` and direction ``d``: ``<name>-dEdgeS.npy``,
         ``<name>-dHistS.npy`` (summed over the frames), and
         ``<name>-dHistTS.npy`` (per frame); for each Cartesian axis ``c``:
-        ``<name>-cEdge.npy``; for each plane ``p`` and species:
-        ``<name>-pHistS.npy`` (summed) and ``<name>-pHistBlockS.npy`` (per
-        block); and ``<name>-blockFrames.npy``.
+        ``<name>-cEdge.npy``; for each plane ``p`` of ``planes`` and
+        species: ``<name>-pHistS.npy`` (summed) and
+        ``<name>-pHistBlockS.npy`` (per block); and
+        ``<name>-blockFrames.npy``.
 
         .. versionadded:: 0.7.0
 
@@ -849,7 +908,7 @@ class SpatialHistograms(_ProbeAnalysis):
         for key in _CARTESIAN:
             items.append((f"{key}Edge", self.edges[key]))
         for species in self.groups:
-            for plane in _PLANES:
+            for plane in self.planes:
                 items.append((f"{plane}Hist{species}",
                               self.results[f"{plane}Hist{species}"]))
                 items.append((f"{plane}HistBlock{species}",
