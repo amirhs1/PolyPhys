@@ -39,8 +39,8 @@ The [Lineage](lineage.md) page defines the lineage levels and the groups.
 ## The steps
 
 Adding a study changes nothing in `polyphys/`, which ships no study's
-parser: a study declares its parser in its own folder, as each of the
-maintainer's published studies does in
+parser: a study declares its parser in its own folder, as `TransFociCub`
+and `TransFociCyl` do in
 [polyphys-lab](https://github.com/amirhs1/polyphys-lab).
 
 1. Declare the study's parser class, as in "Declaring the parser" below.
@@ -56,17 +56,19 @@ maintainer's published studies does in
    `spec.py` is imported, not when the analysis runs.
 4. Test the study: check its specs against its parser and against the
    values its analysis used before, as polyphys-lab's `tests/test_studies.py`
-   does for the maintainer's studies.
+   does for its studies.
 5. Run the study's data through the phases, as the [Workflow](workflow.md)
    page describes.
 
-The maintainer's published studies are in the companion repository
+Two of the maintainer's published studies, `TransFociCub` and
+`TransFociCyl`, are in the companion repository
 [polyphys-lab](https://github.com/amirhs1/polyphys-lab), one folder per study, each installed as
-`polyphys_lab.<study>`. PolyPhys does not depend on it; a study elsewhere
-uses the same layout in its own repository. In PolyPhys 1.0.0, importing
-one of these parsers from `polyphys.manage.parser` raises an `ImportError`
-that names `projects/<study>/parser.py` in the PolyPhys repository; that
-folder is now `projects/<study>/python/` in polyphys-lab. The [Design decisions](decisions.md)
+`polyphys_lab.<study>`; the third, `HnsCub`, is not distributed. PolyPhys
+does not depend on polyphys-lab; a study elsewhere uses the same layout in
+its own repository. Importing one of the three parsers from
+`polyphys.manage.parser` raises an `ImportError`: for the two TransFoci
+studies it names `polyphys_lab.<study>.parser`, and for `HnsCub` it says
+the parser is not distributed. The [Design decisions](decisions.md)
 page records why each study is a folder outside the package.
 
 ## Declaring the parser
@@ -199,7 +201,6 @@ A study that probes its trajectories with `polyphys.probe` builds a
 species, the label of the chain, the chain-size observables to measure,
 whether the chain is unwrapped for its asphericity, and the settings of its
 spatial histograms, pair distances, and binders; see [Probe](probe.md).
-The study's drivers and figure code will join its specs in its folder.
 
 ## Reading tables the research code wrote
 

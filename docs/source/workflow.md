@@ -115,7 +115,7 @@ choice comes from a library default:
 ```python
 from polyphys.analyze.pipeline import space_tseries_from_spec
 from polyphys.analyze.sumrule import space_profiles_from_spec
-from trans_foci_cub import SPEC
+from polyphys_lab.trans_foci_cub import SPEC
 
 table = space_tseries_from_spec(
     'analysis/ns400nl5al5ac1-bug-ensAvg', SPEC, 'gyrTMon',

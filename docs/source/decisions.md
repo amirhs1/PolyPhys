@@ -62,14 +62,16 @@ Decided on 2026-10-31 and 2026-11-02 (amirhs1/PolyPhys#76).
 **Decision.** The package holds mechanisms and no study. `polyphys.spec`
 (`polyphys.manage.projects` before 0.9.0) defines `ProjectSpec`, the record of what a study's analysis needs beyond
 its parser, and checks it against the parser; PolyPhys holds no table of
-studies. Each study is one folder, `projects/<study>/`, which
-`pyproject.toml` excludes from the installed package and CI lints,
-type-checks, and tests with it. Today the folder holds the study's
-`ProjectSpec`, its `ProbeSpec`, and its `AnalysisTable` records, built
-beside one another; its drivers and figure code follow. A correction to one
+studies. Each study is one folder outside the installed package; until
+1.1.0 it was `projects/<study>/` in this repository, which `pyproject.toml`
+excluded from the package and CI linted, type-checked, and tested with it
+(see "The companion repository" below for where it went). The folder holds
+the study's `ProjectSpec`, its `ProbeSpec`, and its `AnalysisTable`
+records, built beside one another. A correction to one
 study's data, such as merging two neighboring crowder volume fractions, is code in
 that study's folder with its reason, never an option of the library. The
-published studies' folders are in this repository; unpublished studies use
+folders of `TransFociCub` and `TransFociCyl` are in polyphys-lab; that of
+`HnsCub`, a published study, is not distributed; unpublished studies use
 the same layout in the research code (see "Where PolyPhys comes from" on
 the [front page](index.md)).
 
@@ -82,16 +84,19 @@ carried the same study table in three copies, one per stage.
 **The parsers.** Until 1.0.0 the parser classes of nine studies, such as
 `HnsCub` and `TransFociCub`, shipped in `polyphys.manage.parser`. The
 maintainer decided on 2026-11-02 that they move to their studies' folders,
-and on 2026-11-07 how (amirhs1/PolyPhys#197): the parsers of the four
-published studies are in `projects/<study>/parser.py`, those of the
-unpublished studies are in the research code, and importing any of
-the nine from `polyphys.manage.parser` raises `ImportError` that says where
-it went, since a module in the installed package cannot import from
-`projects/`. On 2026-11-09 the maintainer took the five unpublished
-studies off that list and off the documentation, so their names are not
-public; importing one now fails as for any name the module never
-defined. The package's own tests and examples use made-up parsers in
-`polyphys.tests.synthetic`.
+and on 2026-11-07 how (amirhs1/PolyPhys#197): in 1.0.0 the parsers of four
+studies went to `projects/<study>/parser.py`, those of the other five to
+the research code, and importing any of the nine from
+`polyphys.manage.parser` raised `ImportError` that said where it went,
+since a module in the installed package cannot import from `projects/`.
+On 2026-11-09 the maintainer took the five off that list and off the
+documentation, so their names are not public; importing one now fails as
+for any name the module never defined. In 1.1.0 the same holds for the one
+unpublished study among the four (amirhs1/PolyPhys#286); the
+`ImportError` of `TransFociCub` and `TransFociCyl` names
+`polyphys_lab.<study>.parser`, and that of `HnsCub` says its parser is not
+distributed (amirhs1/PolyPhys#298). The package's own tests and examples
+use made-up parsers in `polyphys.tests.synthetic`.
 
 **The companion repository.** On 2026-11-08 the maintainer decided that
 PolyPhys stands alone: the package and its tests do not refer to the

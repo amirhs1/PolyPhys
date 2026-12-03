@@ -208,8 +208,9 @@ details. `probe` needs the `mda` extra and `viz.helpers` the `viz` extra.
 | `viz.helpers` | Matplotlib helpers for ticks, legends, and bands. | [Viz](https://polyphys.readthedocs.io/en/latest/viz.html) |
 
 The package ships no study's parser: each study declares its own
-`ParserBase` subclass in its own folder. The parsers of the maintainer's
-published studies are in the companion repository
+`ParserBase` subclass in its own folder. The parsers of two of the
+maintainer's published studies, TransFociCub and TransFociCyl, are in the
+companion repository
 [polyphys-lab](https://github.com/amirhs1/polyphys-lab).
 
 ## Documentation
