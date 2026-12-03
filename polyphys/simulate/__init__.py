@@ -1,8 +1,9 @@
 """
 The `simulate` subpackage works with the files of the simulation engine,
-LAMMPS: it reads logs and dumps, reads and writes data files, and builds the
-start configurations a run begins from, sharing the box and the error types
-of :mod:`polyphys.simulate.core`.
+LAMMPS: it reads logs and dumps, reads and writes data files, builds the
+start configurations a run begins from, and sizes the period of a cylinder
+with periodic ends, sharing the box and the error types of
+:mod:`polyphys.simulate.core`.
 """
 from polyphys.simulate import core
 from polyphys.simulate import log
