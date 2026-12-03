@@ -119,18 +119,18 @@ areas: analyze manage simulate probe viz packaging guide ci agents deps
 | `release`  | Prepares or merges a release: the version, the changelog, and the citation metadata.               |
 | `question` | Asks for information instead of proposing a change; an issue type only, never a branch or commit.  |
 
-| Area        | Covers                                                                                                                            |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `analyze`   | `polyphys/analyze/`, `polyphys/tests/analyze/`                                                                                    |
-| `manage`    | `polyphys/manage/`, `polyphys/tests/manage/`                                                                                      |
-| `simulate`  | `polyphys/simulate/`, `polyphys/tests/simulate/`                                                                                  |
-| `probe`     | `polyphys/probe/`, `polyphys/tests/probe/`                                                                                        |
-| `viz`       | `polyphys/viz/`, `polyphys/tests/viz/`                                                                                            |
-| `packaging` | `pyproject.toml`, `polyphys/__version__.py`, `polyphys/tests/test_packaging.py`, `CITATION.cff`, `AUTHORS.rst`                    |
-| `guide`     | `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`, `docs/`, `.github/ISSUE_TEMPLATE/`                                 |
-| `ci`        | `.github/workflows/`, `.github/dependabot.yml`                                                                                    |
-| `agents`    | `AGENTS.md`, `CLAUDE.md`, `AI-POLICY.md`, `.agents/`, `.claude/`, `.githooks/`, `.gitmessage`, `.github/pull_request_template.md` |
-| `deps`      | Dependency versions: the dependency lists in `pyproject.toml` and the action versions in `.github/workflows/`                     |
+| Area        | Covers                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `analyze`   | `polyphys/analyze/`, `polyphys/tests/analyze/`                                                                                                             |
+| `manage`    | `polyphys/manage/`, `polyphys/tests/manage/`, `polyphys/spec.py`, the files at the root of `polyphys/tests/` other than `test_packaging.py`, `benchmarks/` |
+| `simulate`  | `polyphys/simulate/`, `polyphys/tests/simulate/`                                                                                                           |
+| `probe`     | `polyphys/probe/`, `polyphys/tests/probe/`                                                                                                                 |
+| `viz`       | `polyphys/viz/`, `polyphys/tests/viz/`                                                                                                                     |
+| `packaging` | `pyproject.toml`, `polyphys/__version__.py`, `polyphys/tests/test_packaging.py`, `CITATION.cff`, `AUTHORS.rst`                                             |
+| `guide`     | `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`, `docs/`, `.github/ISSUE_TEMPLATE/`, `.readthedocs.yaml`                                     |
+| `ci`        | `.github/workflows/`, `.github/dependabot.yml`, `codecov.yml`                                                                                              |
+| `agents`    | `AGENTS.md`, `CLAUDE.md`, `AI-POLICY.md`, `.agents/`, `.claude/`, `.githooks/`, `.gitmessage`, `.github/pull_request_template.md`                          |
+| `deps`      | Dependency versions: the dependency lists in `pyproject.toml` and the action versions in `.github/workflows/`                                              |
 
 A change that only moves a dependency version takes the area `deps`, not
 `packaging` or `ci`.
