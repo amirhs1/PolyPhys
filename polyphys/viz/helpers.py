@@ -150,8 +150,9 @@ def set_xticks(
     ax : matplotlib.axes.Axes
         The axes whose x axis is set.
     lower, upper : float
-        The first tick and the largest tick value, in data units;
-        ``lower < upper``.
+        The first tick and the bound of the last, in data units, with
+        ``lower < upper``; the last tick is `upper` only when `step`
+        divides the span.
     step : float
         The distance between ticks, positive and smaller than
         ``upper - lower``.
@@ -212,7 +213,8 @@ def set_yticks(
     ax : matplotlib.axes.Axes
         The axes whose y axis is set.
     lower, upper : float
-        The first tick and the largest tick value; ``lower < upper``.
+        The first tick and the bound of the last, with ``lower < upper``;
+        the last tick is `upper` only when `step` divides the span.
     step : float
         The distance between ticks, positive and smaller than
         ``upper - lower``.

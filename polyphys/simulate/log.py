@@ -134,6 +134,8 @@ _WALL = re.compile(
 class BrokenLogError(LammpsFormatError):
     """A LAMMPS log is cut off or does not follow the log format.
 
+    .. versionadded:: 0.6.0
+
     Examples
     --------
     A log killed during its first run has no ``Loop time of`` line:
@@ -252,6 +254,8 @@ class LogFile:
         (float64, hours) from the ``Total wall time`` line, and ``n_cores``
         and ``n_atoms`` from the summary of the last run.
 
+    .. versionadded:: 0.6.0
+
     Examples
     --------
     >>> text = '''LAMMPS (22 Jul 2025 - Update 4)
@@ -319,6 +323,8 @@ def read_log(path: str | Path) -> LogFile:
     -----
     Time and memory are :math:`O(L)` in the length :math:`L` of the file.
 
+    .. versionadded:: 0.6.0
+
     Examples
     --------
     >>> import tempfile
@@ -375,6 +381,8 @@ def parse_log(text: str, path: Path | None = None) -> LogFile:
     Notes
     -----
     Time and memory are :math:`O(L)` in the length :math:`L` of `text`.
+
+    .. versionadded:: 0.6.0
 
     Examples
     --------
