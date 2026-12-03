@@ -1122,9 +1122,9 @@ class AnalysisTable:
         without a hook and the names each hook declares with its
         ``outputs`` method, so that no output overwrites another when
         :func:`~polyphys.analyze.pipeline.reduce_space` runs. A hook that
-        declares nothing is checked when it runs. As a hook's
-        ``outputs`` raises, such as for a hook given a property it cannot
-        reduce.
+        declares nothing is checked when it runs. Whatever a hook's
+        ``outputs`` raises, such as for a property the hook cannot reduce,
+        is raised as is.
 
     Examples
     --------

@@ -113,7 +113,9 @@ Reading tables the research code wrote:
 The density sum rule on the ``ensAvg`` profiles these reducers build is in
 :mod:`polyphys.analyze.sumrule`.
 
-Usage ===== The :mod:`~polyphys.manage.organizer` module streamlines
+Usage
+=====
+The :mod:`~polyphys.manage.organizer` module streamlines
 organization and aggregation of simulation data. Users can assemble segmented
 data, organize data into ensembles, and generate ensemble-averaged data at
 various aggregation stages. Its multi-level organization supports comparative
@@ -159,7 +161,7 @@ Notes
 =====
 - Filenames must follow consistent patterns for the `organizer` module to
   accurately parse and organize data.
-- This module supports only cylindrical, slit, or cubic geometries.
+- This module supports only cylindrical or cubic geometries.
 - Functions in this module rely on consistent naming conventions for groups,
   properties, species, and stages.
 """
@@ -365,15 +367,24 @@ def write_provenance(save_to: Pathish) -> Path:
     -----
     UserWarning
         If the directory already holds a record that names another version,
-        or one that cannot be read as a JSON object with a
+        or one that is not valid JSON or not a JSON object with a
         ``"polyphys_version"`` key. The record is overwritten either way, and
         the directory may then hold artifacts that two versions wrote.
 
+    Raises
+    ------
+    UnicodeDecodeError
+        If the record already in the directory is not UTF-8 text.
+
     Notes
     -----
-    The writers of the ``wholeSim``, ``ens``, ``ensAvg``, and ``space``
-    stages call this function when they make or reuse the directory, before
-    they write an artifact, so the record names the version of the last
+    :func:`~polyphys.analyze.pipeline.reduce_space` calls this function for
+    the ``wholeSim``, ``ens``, and ``ensAvg`` directories, the writers of
+    the ``space`` tables (:func:`space_tseries`, :func:`space_hists`, and
+    :func:`~polyphys.analyze.sumrule.space_profiles`) for ``space``, and
+    :func:`~polyphys.analyze.pipeline.all_in_one_wholes` for its
+    ``allInOne`` directory, each when it makes or reuses the directory and
+    before it writes an artifact, so the record names the version of the last
     write into the stage. A record that names the running version is
     rewritten with the same bytes. Nothing in PolyPhys reads the record: a
     stage directory without one, as every directory written before 1.1.0
@@ -1685,14 +1696,15 @@ def children_stamps(
     ...                   'segment_id': [seg_id], 'n_frames': [10]}
     ...                  ).to_csv(path, index=False)
     ...     paths.append((str(path),))
+
+    The stamps have no ``group`` column, so it comes from the file names
+    and, with no ``space`` column either, goes last:
+
     >>> children_stamps(paths, 'segment')
       segment whole  segment_id  n_frames group
     0  w1.j01    w1           1        10   bug
     1  w1.j02    w1           2        10   bug
     >>> tmp.cleanup()
-
-    The stamps have no ``group`` column, so it comes from the file names
-    and, with no ``space`` column either, goes last.
     """
     invalid_keyword(child_lineage, ["segment", "whole"])
 
@@ -1993,6 +2005,12 @@ def space_tseries(
         entry in `physical_attrs`, a `crowder_attr` column, and
         ``phi_bulk_c_round``.
 
+    Warns
+    -----
+    UserWarning
+        As :func:`write_provenance`, with `is_save`, when the ``space``
+        directory holds a record of another version.
+
     Examples
     --------
     One ensemble-averaged time series of two frames of the ``bug``
@@ -2147,13 +2165,18 @@ def space_hists(
     pd.DataFrame
         Concatenated DataFrame of all histograms with added physical
         attributes: one column per entry in `physical_attrs`, a
-        `crowder_attr` column, and ``phi_bulk_c_round``.
+        `crowder_attr` column, and ``phi_bulk_c_round``; with `bin_center`,
+        also ``bin_center`` and ``bin_center-norm``, the centers over their
+        largest; with `normalize`, also ``<prop>-norm``.
 
     Warns
     -----
     UserWarning
         If `normalize` is True and the ``<prop>-mean`` column of a file sums
         to zero; its ``<prop>-norm`` column is then set to zero.
+    UserWarning
+        As :func:`write_provenance`, with `is_save`, when the ``space``
+        directory holds a record of another version.
 
     Examples
     --------
