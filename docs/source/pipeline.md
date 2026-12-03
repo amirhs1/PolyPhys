@@ -70,6 +70,17 @@ SEM across profiles normalized separately for each whole, which will be
 removed in 2.0.0. The [Density](density.md) page, "The density sum rule",
 gives both.
 
+`histogram_2d` takes a plane as the probe names it: the map of the plane
+`ab` has rows along $a$ and columns along $b$, as the [Probe](probe.md)
+page, "The spatial histograms", states. From 1.1.0
+{func}`~polyphys.analyze.pipeline.reduce_space` reads `<ab>Hist<species>`
+from the files of that name and, for a whole that has none, from its
+`<ba>Hist<species>` files, with the last two axes swapped and without a
+warning. Each whole is resolved on its own, and every output carries the
+name the table asks for. So `histogram_2d('zx', 'Crd')` reduces a space
+whose probe wrote `xzHistCrd`, and `histogram_2d('xz', 'Crd')` gives what
+it gave before.
+
 A table lists each artifact once; listing one twice is an error, and so is
 naming one output twice, among the outputs the hooks declare with their
 `outputs` method: a hook output that another entry also yields would

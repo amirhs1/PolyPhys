@@ -1275,8 +1275,9 @@ def reduce_space(
     ------
     FileNotFoundError
         If the glob matches no file, or a property or its edge property
-        matches no file; checked for every property before any directory is
-        made.
+        matches no file, which for a plane map means no file of its name
+        and none of the name with its plane's axes swapped; checked for
+        every property before any directory is made.
     ValueError
         If the wholes of one ensemble hold different bin edges; if a
         histogram's edge files do not cover its wholes; if a hook returns
@@ -1308,7 +1309,20 @@ def reduce_space(
     directory gets its provenance record from
     :func:`~polyphys.manage.organizer.write_provenance` as soon as it is
     made or reused, before any artifact is written: the version of
-    PolyPhys that reduced the space. With `table.stamps`, the stamps are
+    PolyPhys that reduced the space.
+
+    A ``'matrix'`` property named ``<ab>Hist<species>``, as
+    :func:`~polyphys.spec.histogram_2d` builds it, is the map of the plane
+    ``ab`` of two distinct Cartesian axes, with rows along ``a`` and
+    columns along ``b``. It is read from the files of that name. A whole
+    without such a file is read from its ``<ba>Hist<species>`` files, the
+    same map with rows along ``b``, and its last two axes are swapped,
+    without a warning; each whole is resolved on its own, so a space may
+    hold both names. The wholes, the ensembles, and the ensemble averages
+    carry the name the table asks for, and with `save` a ``'segment'``
+    table's ``wholeSim`` files do too.
+
+    With `table.stamps`, the stamps are
     combined first by :func:`reduce_stamps`; their ``polyphys_version``
     column, when the probe wrote one, is the version that probed each
     row. One property's wholes are in memory at a time, so peak memory is
@@ -1345,7 +1359,9 @@ def reduce_space(
     .. versionchanged:: 1.1.0
        With `save`, each stage directory gets its provenance record. A
        normalized profile also carries ``<property>-norm-err``; writing
-       ``<property>-norm-sem`` warns with :exc:`DeprecationWarning`.
+       ``<property>-norm-sem`` warns with :exc:`DeprecationWarning`. A
+       plane map is also read, transposed, from the files named with its
+       plane's axes swapped.
     """
     parser = spec.parser
     group = table.group
@@ -1361,7 +1377,7 @@ def reduce_space(
     # Select every property's files first, so that a property without
     # files, such as a typo, raises before any directory is made.
     for prop in table.properties:
-        _select(observations, prop.prop)
+        _select_map(observations, prop.prop, _swapped_plane(prop))
         if prop.edge_prop is not None:
             _select(observations, prop.edge_prop)
 
@@ -1390,7 +1406,8 @@ def reduce_space(
     for prop in table.properties:
         logger.info("Reducing property '%s'.", prop.prop)
         wholes = _load_wholes(prop.prop, prop.relation, observations, parser,
-                              group, table.lineage, whole_dir)
+                              group, table.lineage, whole_dir,
+                              swapped=_swapped_plane(prop))
         edges: dict[str, np.ndarray] | None = None
         if prop.edge_prop is not None:
             edges = _load_wholes(prop.edge_prop, 'bin_edge', observations,
@@ -2087,6 +2104,50 @@ def _select(
     return [(path,) for path in sorted(matches, key=_natural_key)]
 
 
+def _swapped_plane(prop: _spec.PropertySpec) -> str | None:
+    """
+    The name of the plane map `prop` with its plane's axes swapped, such as
+    ``xzHistMon`` for ``zxHistMon``; ``None`` when `prop` is not a
+    ``'matrix'`` property named ``<ab>Hist<species>`` for two distinct
+    Cartesian axes ``a`` and ``b``.
+    """
+    if prop.whole_type != 'matrix':
+        return None
+    match = re.fullmatch(r'([xyz])([xyz])(Hist.*)', prop.prop)
+    if match is None or match[1] == match[2]:
+        return None
+    return f'{match[2]}{match[1]}{match[3]}'
+
+
+def _select_map(
+    observations: Sequence[str], prop: str, swapped: str | None
+) -> tuple[list[tuple[str]], list[tuple[str]]]:
+    """
+    The files of property `prop` and, with `swapped`, the files of the
+    same plane map named with its axes swapped, each as :func:`_select`
+    returns them.
+
+    Raises ``FileNotFoundError`` when no file has either name; without
+    `swapped`, as :func:`_select` does.
+    """
+    if swapped is None:
+        return _select(observations, prop), []
+    try:
+        exact = _select(observations, prop)
+    except FileNotFoundError:
+        exact = []
+    try:
+        other = _select(observations, swapped)
+    except FileNotFoundError:
+        other = []
+    if not exact and not other:
+        raise FileNotFoundError(
+            f"No file of property '{prop}' or of '{swapped}', the same map "
+            f"transposed, among the {len(observations)} files."
+        )
+    return exact, other
+
+
 def _load_wholes(
     prop: str,
     relation: WholeRelationT,
@@ -2095,9 +2156,52 @@ def _load_wholes(
     group: GroupT,
     lineage: PrimitiveLineageT,
     whole_dir: str | None,
+    swapped: str | None = None,
 ) -> dict[str, np.ndarray]:
-    """Build the wholes of `prop` from its segment or whole files."""
-    paths = _select(observations, prop)
+    """
+    Build the wholes of `prop` from its segment or whole files.
+
+    With `swapped`, the name of the same plane map with its axes swapped,
+    a whole without a file of `prop` is built from its `swapped` files and
+    its last two axes are swapped, so that it has rows along the first axis
+    of `prop`'s plane; a whole with files of both names is built from the
+    files of `prop`. The wholes are then in natural order of their names.
+    """
+    paths, other = _select_map(observations, prop, swapped)
+    wholes: dict[str, np.ndarray] = {}
+    if paths:
+        wholes = _build_wholes(prop, relation, paths, parser, group, lineage,
+                               whole_dir)
+    other = [
+        (path,) for (path,) in other
+        if getattr(parser(path, lineage, group, ispath=True),
+                   'whole') not in wholes]
+    if not other or swapped is None:
+        return wholes
+    logger.info("Property '%s': %d files of '%s' are read transposed.",
+                prop, len(other), swapped)
+    transposed = _build_wholes(swapped, relation, other, parser, group,
+                               lineage, None)
+    for whole_name, data in transposed.items():
+        wholes[whole_name] = np.swapaxes(data, -1, -2)
+        if whole_dir is not None and lineage == 'segment':
+            organizer.save_artifact(
+                organizer.create_fullname(whole_name, group, prop),
+                wholes[whole_name], whole_dir)
+    return dict(sorted(wholes.items(),
+                       key=lambda item: _natural_key(item[0])))
+
+
+def _build_wholes(
+    prop: str,
+    relation: WholeRelationT,
+    paths: Sequence[tuple[str]],
+    parser: type[ParserBase],
+    group: GroupT,
+    lineage: PrimitiveLineageT,
+    whole_dir: str | None,
+) -> dict[str, np.ndarray]:
+    """Build the wholes of `prop` from its segment or whole files `paths`."""
     if lineage == 'segment':
         return organizer.whole_from_segments(
             prop, paths, parser, group, relation, save_to=whole_dir)

@@ -6,7 +6,9 @@ subfolder. A tree's values are ``1000 e + 100 w + 10 s + k``
 (``lineage_tree_value``), so two wholes of one ensemble differ by exactly
 100 in every row and the mean, variance, and standard error across them are
 ``w1 + 50``, ``5000``, and ``50`` by hand. Bin edges, distance matrices, and
-two-dimensional wholes are written over the tree's files by hand. The hooks
+two-dimensional wholes are written over the tree's files by hand; a plane
+map read from the files named with its plane's axes swapped is compared with
+the transpose, taken by hand, of the arrays written. The hooks
 are also tested on their own with a ``HookContext``; the density kernel is a
 stub that records its calls. The equilibrium values of the wholes are read
 from ensemble CSV files written by hand, and the ``allInOne`` table from
@@ -543,6 +545,132 @@ def test_matrix_outputs_average_element_wise(probe_dir, cyl_spec,
     assert_allclose(average["xyHistCrd-mean"], [[2.0, 2.0], [5.0, 2.0]])
     assert_allclose(average["xyHistCrd-var"], [[2.0, 0.0], [8.0, 8.0]])
     assert_allclose(average["xyHistCrd-sem"], [[1.0, 0.0], [2.0, 2.0]])
+
+
+@pytest.fixture
+def write_maps():
+    """Factory: write a two-row, three-column map over each file of a tree,
+    ``[[1, 2, 3], [4, 5, 6]]`` times the factor that ``factors`` gives the
+    file's (whole, segment) indices; the segment index of a whole file is
+    0."""
+
+    def _write(tree, factors):
+        for path, (_, whole, segment) in tree.index.items():
+            np.save(path, factors[(whole, segment)]
+                    * np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]))
+
+    return _write
+
+
+@pytest.mark.parametrize("plane, mean", [
+    pytest.param("xz", [[2.0, 4.0, 6.0], [8.0, 10.0, 12.0]],
+                 id="own-name-as-written"),
+    pytest.param("zx", [[2.0, 8.0], [4.0, 10.0], [6.0, 12.0]],
+                 id="swapped-name-transposed"),
+])
+def test_plane_map_has_rows_along_the_first_axis_of_the_plane_asked_for(
+        probe_dir, cyl_spec, write_tree, write_maps, plane, mean):
+    """A space of xz files, once and three times a two-by-three map, gives
+    their mean as written when the table asks for xz, and that mean
+    transposed, under the zx name, when it asks for zx."""
+    tree = write_tree(ChainCyl, "xzHistCrd", lineage="whole",
+                      n_ensembles=1, n_wholes=2, n_rows=1)
+    write_maps(tree, {(1, 0): 1.0, (2, 0): 3.0})
+    table = AnalysisTable("bug", "whole", False,
+                          (histogram_2d(plane, "Crd"),))
+
+    result = reduce_space(probe_dir, cyl_spec, table, hierarchy=HIERARCHY,
+                          save=False)
+
+    assert list(result) == [f"{plane}HistCrd"]
+    (average,) = result[f"{plane}HistCrd"].values()
+    # The mean of two float64 integers is exact.
+    assert_allclose(average[f"{plane}HistCrd-mean"], mean, rtol=1e-15,
+                    atol=0)
+
+
+def test_plane_map_prefers_the_files_of_its_own_name(probe_dir, cyl_spec,
+                                                     write_tree, write_maps):
+    """Wholes with files of both names are read from the files of the name
+    the table asks for, as written, and the swapped files are left out."""
+    own = write_tree(ChainCyl, "xzHistCrd", lineage="whole",
+                     n_ensembles=1, n_wholes=2, n_rows=1)
+    write_maps(own, {(1, 0): 1.0, (2, 0): 3.0})
+    other = write_tree(ChainCyl, "zxHistCrd", lineage="whole",
+                       n_ensembles=1, n_wholes=2, n_rows=1)
+    write_maps(other, {(1, 0): 100.0, (2, 0): 300.0})
+    table = AnalysisTable("bug", "whole", False,
+                          (histogram_2d("xz", "Crd"),))
+
+    result = reduce_space(probe_dir, cyl_spec, table, hierarchy=HIERARCHY,
+                          save=False)
+
+    (average,) = result["xzHistCrd"].values()
+    # The mean of two float64 integers is exact.
+    assert_allclose(average["xzHistCrd-mean"],
+                    [[2.0, 4.0, 6.0], [8.0, 10.0, 12.0]], rtol=1e-15, atol=0)
+
+
+def test_plane_map_resolves_each_whole_on_its_own(probe_dir, cyl_spec,
+                                                  write_tree):
+    """In a space where one whole has a zx file and the other only an xz
+    file, the zx map averages the first as written with the second
+    transposed."""
+    tree = write_tree(ChainCyl, "zxHistCrd", lineage="whole",
+                      n_ensembles=1, n_wholes=2, n_rows=1)
+    first, second = sorted(tree.index, key=tree.index.get)
+    np.save(first, np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]))
+    second.unlink()
+    np.save(second.with_name(second.name.replace("zxHistCrd", "xzHistCrd")),
+            np.array([[3.0, 6.0, 9.0], [12.0, 15.0, 18.0]]))
+    table = AnalysisTable("bug", "whole", False,
+                          (histogram_2d("zx", "Crd"),))
+
+    result = reduce_space(probe_dir, cyl_spec, table, hierarchy=HIERARCHY,
+                          save=False)
+
+    (average,) = result["zxHistCrd"].values()
+    # Whole 2 transposed is [[3, 12], [6, 15], [9, 18]]; the mean of two
+    # float64 integers is exact.
+    assert_allclose(average["zxHistCrd-mean"],
+                    [[2.0, 7.0], [4.5, 9.5], [7.0, 12.0]], rtol=1e-15,
+                    atol=0)
+
+
+def test_segment_plane_map_is_summed_then_transposed_into_its_whole(
+        probe_dir, cyl_spec, write_tree, write_maps):
+    """A segment-lineage zx map in a space of xz segments sums each whole's
+    segments and writes the sum, transposed, as the whole's zx file, with
+    no xz whole file."""
+    tree = write_tree(ChainCyl, "xzHistCrd", n_ensembles=1, n_wholes=2,
+                      n_segments=2, n_rows=1)
+    write_maps(tree, {(1, 1): 1.0, (1, 2): 2.0, (2, 1): 4.0, (2, 2): 5.0})
+    names = _parsed(tree, ChainCyl, "whole")
+    table = AnalysisTable("bug", "segment", False,
+                          (histogram_2d("zx", "Crd"),))
+
+    reduce_space(probe_dir, cyl_spec, table, hierarchy=HIERARCHY)
+
+    whole_dir = _analysis(probe_dir, "wholeSim")
+    whole = np.load(whole_dir / f"{names[(1, 1)]}-bug-zxHistCrd.npy")
+    # Segments 1 and 2 of whole 1 sum to three times the map.
+    assert_allclose(whole, [[3.0, 12.0], [6.0, 15.0], [9.0, 18.0]],
+                    rtol=1e-15, atol=0)
+    assert not list(whole_dir.glob("*xzHistCrd*"))
+
+
+def test_plane_map_without_files_of_either_name_raises(probe_dir, cyl_spec,
+                                                       write_tree):
+    """A plane map with no file of its name and none of the swapped name
+    raises and names both."""
+    write_tree(ChainCyl, "xyHistCrd", lineage="whole", n_ensembles=1)
+    table = AnalysisTable("bug", "whole", False,
+                          (histogram_2d("zx", "Crd"),))
+
+    with pytest.raises(FileNotFoundError,
+                       match="'zxHistCrd' or of 'xzHistCrd'"):
+        reduce_space(probe_dir, cyl_spec, table, hierarchy=HIERARCHY,
+                     save=False)
 
 
 def test_edge_property_passes_shared_edges_through(probe_dir, cyl_spec,

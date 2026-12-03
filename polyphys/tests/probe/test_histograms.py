@@ -6,7 +6,9 @@ about (10, 10, 10), written as a data file and a dump by the
 half-unit width. Expected values are analytic: the bin of each bead by
 hand from its recentered coordinates; the conservation of each species'
 particle number per frame; the per-block means from the block sums
-divided by the frame counts; and the edges of ``histogram_edges`` from the
+divided by the frame counts; the map of a plane named with its axes
+swapped from the transpose of the plane's own map, and its shape from the
+bin counts of the hand edges; and the edges of ``histogram_edges`` from the
 research code's bin sizes over the ranges the maintainer set on
 2026-11-04 (the research probe's ``trans_foci_cyl_all`` and
 ``trans_foci_cub_all``, extended to the wall surface and the cube's
@@ -19,8 +21,6 @@ values are conservation: every position of a real frame falls inside the
 edges, so each frame's counts sum to the species' particle number in the
 whole's name, and the run's counts to the number of frames times it.
 """
-from typing import get_args
-
 import numpy as np
 import pytest
 from numpy.testing import (
@@ -29,7 +29,6 @@ from numpy.testing import (
     assert_equal,
 )
 
-from polyphys.manage.types import PlaneT
 from polyphys.tests.synthetic import ChainCyl, RingCub
 from polyphys.spec import ProbeSpec, ProjectSpec
 
@@ -107,9 +106,10 @@ def cube_edges() -> dict[str, np.ndarray]:
 @pytest.fixture
 def make_analysis(make_chain_universe, two_species, types, cylinder_edges):
     """Factory: the cylinder analysis of the two species, with any argument
-    overridden; `positions` replaces the frames."""
+    overridden; `positions` replaces the frames and `edges` the cylinder
+    edges."""
 
-    def _make(positions=None, **overrides):
+    def _make(positions=None, edges=None, **overrides):
         universe = make_chain_universe(
             two_species if positions is None else positions,
             atom_types=types, masses=(1.0, 1.0))
@@ -118,7 +118,8 @@ def make_analysis(make_chain_universe, two_species, types, cylinder_edges):
         kwargs = {'geometry': 'cylindrical', 'block_frames': 2,
                   'recenter': 'half'}
         kwargs.update(overrides)
-        return SpatialHistograms(groups, cylinder_edges, **kwargs)
+        return SpatialHistograms(
+            groups, cylinder_edges if edges is None else edges, **kwargs)
 
     return _make
 
@@ -219,15 +220,58 @@ def test_block_means_times_block_frames_give_the_summed_map(make_analysis,
         15.0, abs=ATOL)
 
 
-def test_plane_type_names_the_planes_the_probe_writes(make_analysis):
-    """PlaneT names exactly the planes whose maps the probe writes, so a
-    plane typed with it names a written ``<plane>Hist<species>``."""
+def test_default_planes_are_xy_xz_and_yz(make_analysis):
+    """Without `planes`, the probe writes the maps of the xy, xz, and yz
+    planes and of no other."""
     analysis = make_analysis().run()
 
     written = {key.removesuffix('HistBlockMon') for key in analysis.results
                if key.endswith('HistBlockMon')}
 
-    assert written == set(get_args(PlaneT))
+    assert analysis.planes == ('xy', 'xz', 'yz')
+    assert written == {'xy', 'xz', 'yz'}
+
+
+@pytest.mark.parametrize('plane, swapped', [
+    pytest.param('xy', 'yx', id='yx-of-xy'),
+    pytest.param('xz', 'zx', id='zx-of-xz'),
+    pytest.param('yz', 'zy', id='zy-of-yz'),
+])
+def test_swapped_plane_gives_the_transposed_map(make_analysis, plane,
+                                                swapped):
+    """The map of a plane named with its axes swapped is the plane's map
+    transposed, bin for bin, in every block and in the sum over the
+    frames."""
+    analysis = make_analysis(planes=(plane, swapped)).run()
+
+    assert_allclose(
+        analysis.results[f'{swapped}HistBlockMon'],
+        analysis.results[f'{plane}HistBlockMon'].transpose(0, 2, 1),
+        rtol=RTOL, atol=ATOL)
+    assert_allclose(analysis.results[f'{swapped}HistMon'],
+                    analysis.results[f'{plane}HistMon'].T,
+                    rtol=RTOL, atol=ATOL)
+
+
+@pytest.mark.parametrize('plane, shape', [
+    pytest.param('xy', (8, 4), id='xy'),
+    pytest.param('yx', (4, 8), id='yx'),
+    pytest.param('xz', (8, 40), id='xz'),
+    pytest.param('zx', (40, 8), id='zx'),
+    pytest.param('yz', (4, 40), id='yz'),
+    pytest.param('zy', (40, 4), id='zy'),
+])
+def test_map_has_a_row_per_first_axis_bin_and_a_column_per_second(
+        make_analysis, cylinder_edges, plane, shape):
+    """The map of plane ab has one row per bin along a and one column per
+    bin along b, with 8 unit bins along x, 4 two-unit bins along y, and 40
+    half-unit bins along z, in each of the three blocks."""
+    edges = dict(cylinder_edges, y=np.arange(-4.0, 4.5, 2.0))
+
+    analysis = make_analysis(edges=edges, planes=(plane,)).run()
+
+    assert analysis.results[f'{plane}HistMon'].shape == shape
+    assert analysis.results[f'{plane}HistBlockMon'].shape == (3, *shape)
 
 
 def test_blocks_follow_the_frames_of_the_run(make_analysis):
@@ -450,9 +494,20 @@ def test_cube_bins_r_from_the_box_center(make_chain_universe, cube_edges):
                  id='unknown-recenter'),
     pytest.param({'recenter': (1.0, 2.0)}, "'recenter' must be",
                  id='short-recenter'),
+    pytest.param({'planes': ('xy', 'xx')}, r"'planes' holds \['xx'\]",
+                 id='plane-of-one-axis'),
+    pytest.param({'planes': ('xw',)}, r"'planes' holds \['xw'\]",
+                 id='plane-of-an-unknown-axis'),
+    pytest.param({'planes': ('xy', 'xy')}, "'planes' names a plane twice",
+                 id='plane-named-twice'),
+    pytest.param({'planes': ()}, "'planes' must be a non-empty sequence",
+                 id='no-planes'),
+    pytest.param({'planes': 'xy'}, "'planes' must be a non-empty sequence",
+                 id='planes-as-one-string'),
 ])
 def test_invalid_arguments_raise(make_analysis, overrides, match):
-    """A bad geometry, block length, or recentering raises at construction."""
+    """A bad geometry, block length, recentering, or set of planes raises
+    at construction, and an unknown plane is named."""
     with pytest.raises(ValueError, match=match):
         make_analysis(**overrides)
 
