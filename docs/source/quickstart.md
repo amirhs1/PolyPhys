@@ -185,8 +185,8 @@ spec declares:
 
 By hand: the `bug` trajectory is dumped every `bdump2000` steps of
 `dt0.005`, so one frame is $2000 \times 0.005 = 10$ time units. The bulk
-crowder volume fraction of the first state point is 0.3292 (the README's
-Quickstart computes it), and of the second, with twice the crowders, twice
+crowder volume fraction of the first state point is 0.3292 (the
+[Lineage](lineage.md) page computes it), and of the second, with twice the crowders, twice
 that, 0.6584; rounded to the nearest multiple of the spec's `divisor`,
 0.025, they are 0.325 and 0.65.
 

@@ -1,7 +1,5 @@
 # AI Policy - PolyPhys Project
 
-Last reviewed: 2026-10-10
-
 AI tools are welcome here. They don't change who is responsible: whoever
 submits a change must understand it, have checked it, and be able to explain
 it. This applies to maintainers too. How AI was used in this project, and how

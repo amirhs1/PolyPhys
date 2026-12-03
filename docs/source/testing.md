@@ -82,8 +82,8 @@ example and reports it. For example,
 positions within that range, and checks that each position is counted exactly
 once.
 
-Five more properties are checked on generated inputs, none against a
-reference value:
+Nineteen more tests check properties on generated inputs, none against a
+reference value, among them:
 
 - a parser name built from the parser's own pattern parses to its values
   and rebuilds to itself, for every synthetic parser in
@@ -92,12 +92,18 @@ reference value:
 - `block_average` of `a x + b` keeps every blocking level, with the mean
   `a mean + b`, the variance `a² var`, the standard error `|a| sem`, and the
   inefficiency unchanged;
-- on a generated grid, each row of `share_matrix` whose bead stays in the
-  domain sums to the bead volume;
+- on a generated radial grid and on a generated periodic axis, each row of
+  `share_matrix` whose bead stays in the domain sums to the bead volume;
 - species profiles that add up to one constant give a normalized
   `sum_rule_profiles` of one in every bin;
 - a generated linear or ring chain, with or without angles, survives
-  `write_data` and `read_data` unchanged.
+  `write_data` and `read_data` unchanged;
+- the contacts, clusters, and bonds of `polyphys.analyze.clusters` keep
+  their invariants on generated contact matrices, such as cluster sizes
+  that sum to the number of particles and bond counts that satisfy the
+  handshake lemma;
+- `lineage_names` itself draws valid names: a cylinder wider than every
+  species, and each integer keyword strictly between its bounds.
 
 Hypothesis is in the `dev` extra. Its built-in `ci` settings profile is active
 whenever the `CI` environment variable is set, as it is on GitHub Actions: CI

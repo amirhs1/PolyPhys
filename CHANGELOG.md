@@ -428,7 +428,7 @@ Each breaking change since 0.4.0, oldest last, with its migration path.
   kept. The issue templates prefill an `[area]` title and a `type:*` label,
   and Dependabot declares its labels explicitly, so it no longer recreates
   its default `dependencies` label
-  ([#13](https://github.com/amirhs1/PolyPhys/pull/13)).
+  ([b9f1124](https://github.com/amirhs1/PolyPhys/commit/b9f1124ded818dcccb37702cc0913220f61a87d5)).
 
 ## [0.3.0] - 2025-07-10
 

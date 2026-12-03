@@ -187,8 +187,9 @@ After the upload, the `draft-release` skill installs the released version
 from PyPI into a fresh environment outside any checkout and checks that
 `import polyphys` gives that version from `site-packages`.
 
-Once PolyPhys has a conda-forge feedstock, conda-forge's bot opens a
-version-update pull request on it for each release; the maintainer, as the
+PolyPhys has a conda-forge feedstock, `conda-forge/polyphys-feedstock`;
+conda-forge's bot opens a version-update pull request on it for each
+release; the maintainer, as the
 feedstock's maintainer, reviews and merges it. The `draft-release` skill
 checks that the pull request was opened.
 
