@@ -351,8 +351,8 @@ class ParserBase:
         The filename extracted from `artifact`, or `artifact` itself.
     ext : str or None
         The file extension, including the leading dot, if `artifact` is a
-        file path: :attr:`pathlib.PurePath.suffix`, which is ``''`` for a
-        file with no extension. ``None`` if `artifact` is a name.
+        file path: :attr:`pathlib.PurePath.suffix` when it holds a letter,
+        else ``''``; see :attr:`ext`. ``None`` if `artifact` is a name.
     name : str
         The lineage name: `filename` without its extension, cut before
         ``.<group>`` (``segment`` and ``whole``) and before the first

@@ -29,7 +29,8 @@ Number-density and volume-fraction conversions:
 
 Dependencies
 ============
-- Python standard library: `re`, `gzip`, `contextlib`, `typing`
+- Python standard library: `re`, `gzip`, `contextlib`, `pathlib`,
+  `typing`, `warnings`
 - Third-party: `numpy`
 
 See also: :mod:`~polyphys.manage.types` for the definition of
