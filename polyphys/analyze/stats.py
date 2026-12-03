@@ -855,7 +855,8 @@ def _ratio_of_means_error(
     Returns the error per bin and why it is NaN in every bin, if it is for
     a zero: ``'mean'`` for a zero :math:`m_z`, ``'left_out'`` for a zero
     leave-one-out mean of the references under ``'jackknife'``, else None.
-    With one sample the error is NaN and the reason None. Time and space
+    With one sample and a nonzero :math:`m_z` the error is NaN and the
+    reason None. Time and space
     are :math:`O(n_\\mathrm{bins}\\, n)`.
     """
     n_bins, n_samples = numerators.shape
