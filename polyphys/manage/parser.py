@@ -39,7 +39,8 @@ The module ships no study's parser: a study declares its own, as the
    `polyphys-lab <https://github.com/amirhs1/polyphys-lab>`_, as
    ``polyphys_lab.<study>.parser``, and the :exc:`ImportError` points
    there. The parser of ``HnsCub`` is not distributed, and its
-   :exc:`ImportError` says so.
+   :exc:`ImportError` says so. Importing any other of the nine fails as
+   for a name the module never defined.
 
 Dependencies
 ============

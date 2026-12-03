@@ -1,6 +1,7 @@
 # Simulation design: the values the names do not carry
 
-A parser in {mod}`polyphys.manage.parser` records what an artifact's name
+A study's parser, a subclass of
+{class}`~polyphys.manage.parser.ParserBase`, records what an artifact's name
 carries, plus a few values it fixes itself. The rest of a study's design is
 set in the LAMMPS input scripts that ran its simulations: the interaction
 strengths, the cutoffs, the bonds and angles, the masses, and the
