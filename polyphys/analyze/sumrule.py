@@ -1199,21 +1199,27 @@ def _sum_norm_error(
     n_bins, n_wholes = sums.shape
     zero: str | None
     if callable(normalizer):
-        # Young, arXiv:1210.3781v3, eqs. (39) and (40): the function of
-        # the means without each whole in turn.
-        if n_wholes < 2:
+        # The function of the ensemble mean, the value _normalize divides
+        # by, is checked first, as _ratio_of_means_error checks the mean
+        # of the references first.
+        if _normalizer_value(sum_prop, point, normalizer) == 0:
+            errors, zero = np.full(n_bins, np.nan), "mean"
+        elif n_wholes < 2:
             return np.full(n_bins, np.nan)
-        left_out = ((sums.sum(axis=1)[:, np.newaxis] - sums)
-                    / (n_wholes - 1))
-        values = np.empty(n_wholes)
-        for k in range(n_wholes):
-            frame = point.copy()
-            frame[f"{sum_prop}-scale"] = left_out[:, k]
-            values[k] = float(normalizer(frame))
-        if np.any(values == 0):
-            errors, zero = np.full(n_bins, np.nan), "left_out"
         else:
-            errors, zero = _jackknife_error(left_out / values), None
+            # Young, arXiv:1210.3781v3, eqs. (39) and (40): the function
+            # of the means without each whole in turn.
+            left_out = ((sums.sum(axis=1)[:, np.newaxis] - sums)
+                        / (n_wholes - 1))
+            values = np.empty(n_wholes)
+            for k in range(n_wholes):
+                frame = point.copy()
+                frame[f"{sum_prop}-scale"] = left_out[:, k]
+                values[k] = float(normalizer(frame))
+            if np.any(values == 0):
+                errors, zero = np.full(n_bins, np.nan), "left_out"
+            else:
+                errors, zero = _jackknife_error(left_out / values), None
     else:
         if isinstance(normalizer, str):
             # The bin the normalized sum is divided at, picked once from

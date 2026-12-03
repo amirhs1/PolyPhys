@@ -1344,6 +1344,13 @@ def test_sum_norm_err_of_one_whole_is_nan(make_sum_inputs, normalizer,
                  lambda frame: frame["rPhiSum-scale"].iloc[0], "jackknife",
                  "a leave-one-out reference value of ensemble 's1' is zero",
                  id="zero-function-value"),
+    # The function is 1.0 - 1.0 = 0 on the mean, but 0.5 and -0.5 without
+    # each whole, so only a check of the mean finds the zero.
+    pytest.param([[0.5, 0.25], [1.5, 0.25]],
+                 lambda frame: frame["rPhiSum-scale"].iloc[0] - 1.0,
+                 "jackknife",
+                 "the reference value of ensemble 's1' is zero",
+                 id="zero-function-of-the-mean"),
 ])
 def test_sum_norm_err_is_nan_and_warns_on_a_zero_reference(
         make_sum_inputs, mon, normalizer, norm_error, message):
