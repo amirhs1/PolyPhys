@@ -11,9 +11,14 @@ topology, checks that LAMMPS can start from the result, and hands the
 configuration to :func:`~polyphys.simulate.data.write_data` as a
 :class:`~polyphys.simulate.data.DataFile`. The design follows moltemplate's
 confined-DNA example (Jewett et al., 2021): a curve, beads placed along it,
-the topology, then the file. Nothing is copied from moltemplate.
+the topology, then the file. Nothing is copied from moltemplate. It also
+sizes the period of a cylinder with periodic ends, the box a confined chain
+runs in.
 
 .. versionadded:: 0.6.0
+
+.. versionchanged:: 1.1.0
+   Adds :func:`period_from_spans` and :func:`blob_axial_extent`.
 
 Contents
 ========
@@ -64,9 +69,9 @@ Notation
 :math:`s`, :math:`s_q`
     The chain's span along the cylinder's axis in one frame, and its
     percentile :math:`q` over frames and replicates.
-:math:`k`
+:math:`f`
     The safety factor of the period.
-:math:`R_\\parallel`, :math:`c`
+:math:`R_\\parallel`, :math:`c_\\parallel`
     The blob-scaling extent of the chain along the cylinder's axis, and its
     prefactor.
 
@@ -190,19 +195,20 @@ extent along the axis; a longer period costs crowders, whose number at a
 fixed volume fraction grows in proportion to :math:`l_{\\mathrm{cyl}}`.
 :func:`period_from_spans` takes the spans :math:`s` of a reference run,
 :func:`polyphys.analyze.measurer.fsd` along the axis in the unwrapped
-frame, and returns :math:`l_{\\mathrm{cyl}} = k\\,s_q`, by default with
-:math:`k = 3` and :math:`q = 95`. The radius of gyration and the mean span
+frame, and returns :math:`l_{\\mathrm{cyl}} = f\\,s_q`, by default with
+:math:`f = 3` and :math:`q = 95`. The radius of gyration and the mean span
 underestimate the extent the chain reaches in its fluctuations. A
 crowder-free reference bounds a crowded run from above, since crowders
 compress the chain, and so does a reference at a lower volume fraction.
 
 With no reference run, :func:`blob_axial_extent` gives the blob-scaling
-extent :math:`R_\\parallel = c\\,N a (a/D)^{2/3}` (Daoud and de Gennes,
-1977, Eq. 2.11), and :math:`k R_\\parallel` a first period. The scaling
-argument gives no prefactor; fits to bead-spring simulations give
-:math:`c \\approx 1.0` (Jun, Thirumalai, and Ha, 2008) and :math:`c \\approx
-1.1` (Jung, Jun, and Ha, 2009), and the estimate is uncertain for a short
-chain or a cylinder only a few beads wide.
+extent :math:`R_\\parallel = c_\\parallel N a (a/D)^{2/3}` (Daoud and de
+Gennes, 1977, Eq. 2.11), and :math:`f R_\\parallel` a first period. The
+scaling argument gives no prefactor; fits to bead-spring simulations give
+:math:`c_\\parallel \\approx 1.0` (Jun, Thirumalai, and Ha, 2008) and
+:math:`c_\\parallel \\approx 1.1` (Jung, Jun, and Ha, 2009), and the
+estimate is uncertain for a short chain or a cylinder only a few beads
+wide.
 
 Complexity
 ==========
@@ -1080,8 +1086,8 @@ def period_from_spans(
     Return the period of a cylinder with periodic ends from the chain's
     spans along its axis.
 
-    The period is :math:`l_{\\mathrm{cyl}} = k\\,s_q`, the safety factor
-    :math:`k` times the percentile :math:`s_q` of the spans :math:`s`, taken
+    The period is :math:`l_{\\mathrm{cyl}} = f\\,s_q`, the safety factor
+    :math:`f` times the percentile :math:`s_q` of the spans :math:`s`, taken
     over every value of `spans` together, so over all frames and replicates
     of a reference run. The span of one frame is
     :func:`polyphys.analyze.measurer.fsd` along the cylinder's axis, in the
@@ -1097,7 +1103,7 @@ def period_from_spans(
         any shape, such as ``(n_frames,)`` or ``(n_replicates, n_frames)``;
         every value is finite and non-negative.
     factor : float, default 3.0
-        The safety factor :math:`k`, positive.
+        The safety factor :math:`f`, positive.
     percentile : float, default 95.0
         The percentile :math:`q`, in :math:`(0, 100]`, computed with
         :func:`numpy.percentile` and its default ``'linear'`` method.
@@ -1120,6 +1126,8 @@ def period_from_spans(
     percentile but not its value; no uncertainty is reported, and the
     safety factor is meant to cover it. Takes :math:`O(n)` time and
     memory for :math:`n` spans.
+
+    .. versionadded:: 1.1.0
 
     Examples
     --------
@@ -1161,12 +1169,13 @@ def blob_axial_extent(
 
     .. math::
 
-        R_\\parallel = c\\,N a \\left(\\frac{a}{D}\\right)^{2/3}
+        R_\\parallel = c_\\parallel N a \\left(\\frac{a}{D}\\right)^{2/3}
 
-    (Daoud and de Gennes, 1977, Eq. 2.11), with a prefactor :math:`c` of
-    order one that the scaling argument does not give. :math:`k
-    R_\\parallel` gives a first period when no reference run exists; see
-    the module documentation, "Sizing a periodic cylinder".
+    (Daoud and de Gennes, 1977, Eq. 2.11), with a prefactor
+    :math:`c_\\parallel` of order one that the scaling argument does not
+    give. :math:`f R_\\parallel`, with the safety factor :math:`f` of
+    :func:`period_from_spans`, gives a first period when no reference run
+    exists; see the module documentation, "Sizing a periodic cylinder".
 
     Parameters
     ----------
@@ -1180,8 +1189,8 @@ def blob_axial_extent(
         a cylinder whose wall is the surface the bead centers cannot
         cross, the diameter the centers reach is :math:`D - a`.
     prefactor : float, default 1.0
-        The prefactor :math:`c`, positive; 1 is the scaling law as Daoud
-        and de Gennes give it.
+        The prefactor :math:`c_\\parallel`, positive; 1 is the scaling law
+        as Daoud and de Gennes give it.
 
     Returns
     -------
@@ -1202,10 +1211,13 @@ def blob_axial_extent(
     chain or a narrow cylinder the prefactor is uncertain, and the period
     from a reference run's spans (:func:`period_from_spans`) is preferred.
     Fits of the free energy of Jun, Thirumalai, and Ha (2008, Eq. 1) to
-    bead-spring simulations give :math:`c = (B/2A)^{1/3} \\approx 1.0`
-    from their fitted :math:`2A = 2.84` and :math:`B = 2.81` (Fig. 2), and
-    Jung, Jun, and Ha (2009, Ref. 33) give :math:`c \\approx 1.1` from
-    their simulations at :math:`N = 256`. Takes :math:`O(1)` time.
+    bead-spring simulations give
+    :math:`c_\\parallel = (B/2A)^{1/3} \\approx 1.0` from their fitted
+    :math:`2A = 2.84` and :math:`B = 2.81` (Fig. 2), and Jung, Jun, and Ha
+    (2009, Ref. 33) give :math:`c_\\parallel \\approx 1.1` from their
+    simulations at :math:`N = 256`. Takes :math:`O(1)` time.
+
+    .. versionadded:: 1.1.0
 
     Examples
     --------
