@@ -464,8 +464,10 @@ def max_distance(positions: np.ndarray) -> np.ndarray:
     """
     # calculation in the center of geometry of the atom group.
     centered_positions = positions - np.mean(positions, axis=0)
-    # cast: numpy's stubs return Any; at runtime this is an ndarray.
-    return cast(np.ndarray, np.ptp(centered_positions, axis=0))
+    # Declared, not cast: with numpy 2.5.4 and mypy 2.4.1, np.ptp is typed
+    # as Any; with numpy 2.5.5 and mypy 2.5.0, a cast is redundant.
+    extent: np.ndarray = np.ptp(centered_positions, axis=0)
+    return extent
 
 
 def fsd(positions: np.ndarray, axis: AxisT) -> float:
