@@ -18,7 +18,10 @@ description: Open a draft GitHub pull request whose body is the full report. Use
    - Summary: the reason only from the linked issue, the maintainer, or an
      outside report.
    - Related issues: one `Closes #n` per issue the pull request completes;
-     `Refs #n` for one it covers only in part.
+     `Refs #n` for one it covers only in part. No closing keyword anywhere
+     else: over the body and `git log main..HEAD --format=%B`,
+     `grep -iE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]'` matches
+     only the `Closes` lines.
    - Checks run: commands you ran in this session, with their actual output;
      tick only the listed checks that ran.
    - Scientific correctness: tick only what you checked, and say why for
@@ -46,7 +49,8 @@ description: Open a draft GitHub pull request whose body is the full report. Use
 6. If the branch has no pull request, push the branch, open a draft, then
    read it back with `gh pr view`:
    `gh pr create --draft --base main --title "<title>" --label <labels> --body-file <file>`.
-   Never mark it ready or merge it.
+   Never mark it ready or merge it. The base is always `main`: if the
+   change needs an unmerged pull request, wait for that one to merge.
 7. If the branch has an open pull request `<n>`, push, check the trailer
    block as in step 3, then replace its body and read it back:
    `gh pr edit <n> --body-file <file>`.

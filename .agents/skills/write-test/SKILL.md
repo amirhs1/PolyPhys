@@ -67,6 +67,10 @@ description: Write or change a test in polyphys/tests/. Use when writing a modul
 13. Show that each new test can fail: change its expected value or break the
     code under test once, run it, watch it fail, and restore it. One case of a
     parametrized test is enough. Say in the pull request that you did.
+    Plant the fault in a copy outside the repository, never in the working
+    tree: a suite running meanwhile imports it, and `git restore` would
+    discard unstaged work. In a sweep of many faults, give each run a
+    timeout that counts as a failure, and record each result as it ends.
 14. Never weaken an expectation or paste observed output to make a test pass;
     report the failure. A test written after the code checks the criteria,
     not what the code happens to do.
