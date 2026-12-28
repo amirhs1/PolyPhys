@@ -1302,6 +1302,32 @@ def test_sum_norm_err_under_a_function_matches_a_leave_one_out_loop(
                                rtol=1e-10, atol=1e-15)
 
 
+def test_sum_norm_err_is_unchanged_by_a_function_that_edits_its_frame(
+        make_sum_inputs, three_wholes):
+    """A function normalizer that converts ``bin_center`` in place gives the
+    error of the same function working on a copy."""
+    profiles, ens_dir = make_sum_inputs("rPhi", [0.5, 1.5, 2.5],
+                                        three_wholes)
+
+    def in_place(frame):
+        # Converted once, the last two bins pass the cut; converted twice,
+        # all three do.
+        frame["bin_center"] *= 2.0
+        return frame.loc[frame["bin_center"] > 1.5, "rPhiSum-scale"].mean()
+
+    def norm_err(normalizer):
+        return sum_rule_profiles(
+            profiles, "rPhi", "cubic", "r", ens_database=ens_dir,
+            normalizer=normalizer, norm_error="jackknife",
+        )["rPhiSum-norm-err"]
+
+    edited = norm_err(in_place)
+    expected = norm_err(lambda frame: in_place(frame.copy()))
+
+    # The same operations on the same values: float64 round-off.
+    np.testing.assert_allclose(edited, expected, rtol=1e-12)
+
+
 def test_sum_norm_err_under_a_function_rejects_the_delta_method(
         make_sum_inputs, two_wholes):
     """The delta method has no gradient of a function normalizer, so it
