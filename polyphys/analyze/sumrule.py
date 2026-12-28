@@ -1181,6 +1181,7 @@ def _sum_norm_error(
     point: pd.DataFrame,
     rows: np.ndarray,
     normalizer: NormalizerT,
+    reference: float,
     ens_database: str,
     group: GroupT,
     method: Literal["delta", "jackknife"],
@@ -1190,8 +1191,9 @@ def _sum_norm_error(
     species sum of each of its wholes (:func:`_whole_sums`), as
     :func:`sum_rule_profiles` defines it: the ratio-of-means error over the
     wholes for a bin or a number normalizer, and the jackknife of the
-    function for a function normalizer. A zero reference warns, naming
-    the ensemble, and gives NaN in every bin.
+    function for a function normalizer. `reference` is the value
+    :func:`_normalize` divided the state point's sum by. A zero reference
+    warns, naming the ensemble, and gives NaN in every bin.
     """
     sum_prop = f"{prop}Sum"
     ens_name, sums = _whole_sums(
@@ -1199,10 +1201,10 @@ def _sum_norm_error(
     n_bins, n_wholes = sums.shape
     zero: str | None
     if callable(normalizer):
-        # The function of the ensemble mean, the value _normalize divides
-        # by, is checked first, as _ratio_of_means_error checks the mean
-        # of the references first.
-        if _normalizer_value(sum_prop, point, normalizer) == 0:
+        # The function of the ensemble mean is checked first, as
+        # _ratio_of_means_error checks the mean of the references first.
+        # It is not called again on `point`, which it could change.
+        if reference == 0:
             errors, zero = np.full(n_bins, np.nan), "mean"
         elif n_wholes < 2:
             return np.full(n_bins, np.nan)
@@ -1297,8 +1299,8 @@ default None
         ``'r'`` in a cylinder, the far-field (last-bin) value otherwise,
         where the monomer term vanishes and the sum is the crowder term
         :math:`\\phi_c(\\infty) / a_c`. A function is called with the state
-        point's frame of the columns below. An explicit value is logged at
-        INFO with the default it replaces.
+        point's frame of the columns below and must not modify it. An
+        explicit value is logged at INFO with the default it replaces.
     ens_database : path-like or None, default None
         The ``ens`` directory of the space, which holds the files
         ``<ensemble_long>-<group>-<prop><species>.csv`` that
@@ -1622,6 +1624,7 @@ default None
             # The total's index is the row position in every species.
             frame[f"{sum_prop}-norm-err"] = _sum_norm_error(
                 profiles, prop, point, point.index.to_numpy(), normalizer,
+                float(frame[f"{sum_prop}-normalizer"].iloc[0]),
                 os.fspath(ens_database), group, norm_error)
         normalized.append(frame)
     return pd.concat(normalized, axis=0).sort_index().reset_index(drop=True)
